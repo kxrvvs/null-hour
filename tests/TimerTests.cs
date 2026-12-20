@@ -68,6 +68,28 @@ class TimerTests {
             var now = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
             TestLapDeletion(now);
             var timer = new TimerEngine();
+            Check(timer.Settings.Theme == ThemeCatalog.DefaultId && ThemeCatalog.All.Length == 8, "Phosphor Green is the default among eight themes");
+            foreach (var theme in ThemeCatalog.All) {
+                Check(theme.Colors.Length == ThemeCatalog.ResourceKeys.Length, "Theme has every interface color: " + theme.Name);
+                timer.Settings.Theme = theme.Id;
+                Check(RoundTrip(timer).Settings.Theme == theme.Id, "Theme survives saving: " + theme.Name);
+            }
+            timer.Settings.Theme = "unknown"; timer.Settings.Validate();
+            Check(timer.Settings.Theme == ThemeCatalog.DefaultId, "Unknown themes fall back to Phosphor Green");
+            using (var oldSettings = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"Brightness\":0.7}"))) {
+                var restored = (Settings)new DataContractJsonSerializer(typeof(Settings)).ReadObject(oldSettings);
+                restored.Validate(); Check(restored.Theme == ThemeCatalog.DefaultId, "Older settings default to Phosphor Green");
+                Check(restored.Brightness == 0.7, "Saved phosphor intensity is restored");
+            }
+            using (var missingIntensity = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{}"))) {
+                var restored = (Settings)new DataContractJsonSerializer(typeof(Settings)).ReadObject(missingIntensity);
+                restored.Validate(); Check(restored.Brightness == 1, "Missing intensity defaults to full brightness");
+            }
+            foreach (double value in new[] { double.NaN, double.PositiveInfinity, -1.0, 0.6, 2.0 }) {
+                var settings = new Settings { Brightness = value }; settings.Validate();
+                double expected = double.IsNaN(value) || double.IsInfinity(value) ? 1 : Math.Max(0.35, Math.Min(1, value));
+                Check(settings.Brightness == expected, "Phosphor intensity is safely bounded");
+            }
             Check(timer.Mode == "timer" && timer.Settings.DurationMinutes == 0 && timer.Remaining == 0 &&
                 TimerEngine.FormatTimerClock(0) == "00:00", "New app opens with a zero-length Timer block");
             timer.Toggle(now);
@@ -103,9 +125,8 @@ class TimerTests {
             timer.SetDuration(500);
             Check(timer.Settings.DurationMinutes == 180, "Duration upper bound is 180 minutes");
             timer.Settings.DurationMinutes = -1;
-            timer.Settings.Brightness = double.NaN;
             timer.Settings.Validate();
-            Check(timer.Settings.DurationMinutes == 0 && timer.Settings.Brightness == 0.9, "Corrupt settings have safe defaults");
+            Check(timer.Settings.DurationMinutes == 0, "Corrupt durations have safe defaults");
             timer.Settings.DurationMinutes = 1; timer.Duration = 1500; timer.Remaining = 1500; timer.Running = false; timer.Normalize();
             Check(timer.Settings.DurationMinutes == 25, "Reset timer repairs a mismatched saved duration preference");
             timer.Settings.Validate();

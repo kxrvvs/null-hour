@@ -12,14 +12,20 @@ The build and tests use the framework compiler at `%WINDIR%\Microsoft.NET\Framew
 null-hour/
   Program.cs               Application entry point and WPF controller
   TimerEngine.cs           Independent timing and persisted state
+  ThemeCatalog.cs          Color palettes
   DesktopIntegration.cs    Windows integration helpers
+  TaskbarMenuInput.cs      Taskbar accessibility and right-click handling
   InstanceCoordinator.cs   Single-instance handoff
   MainWindow.xaml          WPF UI and styles
   app.manifest             Application manifest
   assets/
     null-hour.ico          Application icon
+  installer/
+    NullHour.iss           Per-user Windows installer
   tools/
     generate_icon.py       Optional icon generator
+    Get-InnoSetup.ps1      Verified portable installer compiler
+    ProjectVersion.ps1     Version validation
   tests/
     TimerTests.cs          Timing and serialization tests
     InstanceTests.cs       Process handoff and migration tests
@@ -28,6 +34,8 @@ null-hour/
   docs/                    User and engineering documentation
     screenshots/           Rendered screenshots used in README
   build.ps1                Compiler invocation
+  build-installer.ps1      Installer and portable release packaging
+  VERSION                  Release version
   test.ps1                 Test runner
   Start NullHour.cmd       On-demand build and launcher
   README.md                Repository overview
@@ -46,7 +54,7 @@ Run the build from the repository root.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-`build.ps1` creates `bin/`, invokes the installed C# compiler with `/target:winexe` and `/optimize+`, embeds `MainWindow.xaml` as `MainWindow.xaml`, and supplies the icon and Windows manifest. It compiles the four `.cs` files in the repository root using these standard assembly references.
+`build.ps1` creates `bin/`, invokes the installed C# compiler with `/target:winexe`, `/platform:x64` and `/optimize+`, embeds `MainWindow.xaml`, and supplies the icon and Windows manifest. It stamps the executable with the version in `VERSION`. Use `-OutputDirectory` to choose another output folder. The build uses these standard assembly references.
 
 ```text
 System.dll
@@ -54,13 +62,16 @@ System.Core.dll
 System.Runtime.Serialization.dll
 System.Drawing.dll
 System.Windows.Forms.dll
+Accessibility.dll
+UIAutomationClient.dll
+UIAutomationTypes.dll
 WindowsBase.dll
 PresentationCore.dll
 PresentationFramework.dll
 System.Xaml.dll
 ```
 
-The output is `bin/NullHour.exe`. The executable uses the installed Windows .NET Framework assemblies and contains its own XAML and icon. A rebuild from an unchanged source tree requires only the source and checked-in assets. The script performs no signing step or installer packaging.
+The output is `bin/NullHour.exe`. The executable uses the installed Windows .NET Framework assemblies and contains its own XAML and icon. A rebuild from an unchanged source tree requires only the source and checked-in assets. The build script performs no signing or installer packaging.
 
 Choose the command for a normal or minimized startup.
 
@@ -122,14 +133,51 @@ python .\tools\generate_icon.py
 
 The running tray icon is generated separately by `Desktop.UpdateIcon` from the active clock value. Changing the static icon does not modify that rendering code.
 
+## Packaging locally
+
+Install Inno Setup 6.7.1 or download the pinned portable compiler with the following command.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Get-InnoSetup.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-installer.ps1
+```
+
+The download is verified against a pinned SHA-256 hash and installed in `.tools/`. To use an existing compiler, pass `-CompilerPath "C:\path\to\ISCC.exe"` to `build-installer.ps1`. Review the [Inno Setup licensing terms](https://jrsoftware.org/inno-setup/) for your use.
+
+The packaging script builds into `bin/package/` and writes the following files to `dist/`.
+
+| File | Purpose |
+| --- | --- |
+| `NullHour-Setup-<version>-x64.exe` | Per-user installer with Start menu shortcut and uninstaller. |
+| `NullHour-<version>-x64.exe` | Portable executable. |
+| `SHA256SUMS.txt` | Checksums for both downloads. |
+
+Use `-SkipBuild` to package an existing `bin/package/NullHour.exe` with the matching version. The installer checks for .NET Framework 4.8 or later. It prompts users to quit a running copy before installing or uninstalling, updates an existing null:hour startup path during installation, and removes the matching startup entry on uninstall. Saved sessions in `%LOCALAPPDATA%\NullHour` are retained.
+
+## Publishing a release
+
+1. Update `VERSION` to the desired numeric `major.minor.patch` version. Keep each component at or below 65534.
+2. Commit the source, tests, documentation, `VERSION`, and GitHub workflow. Include `TaskbarMenuInput.cs` and `ThemeCatalog.cs` if they are still untracked.
+3. Push the commit and a matching tag, for example.
+
+   ```powershell
+   git tag -a v1.0.0 -m "null:hour 1.0.0"
+   git push origin main
+   git push origin v1.0.0
+   ```
+
+4. The Windows build workflow runs the test suite, packages both downloads and checks installation, upgrade and removal on a disposable GitHub-hosted runner. A matching version tag creates a **draft** GitHub release with the downloads and checksums. Review the draft and publish it when ready.
+
+Pushes to `main` and pull requests also build and upload downloadable workflow artifacts. If a release creation fails after creating a draft, inspect the existing draft before retrying.
+
 ## Sharing the repository
 
 Commit the source files, XAML, manifest, original icon and generator, build and test scripts, tests and documentation. `bin/` is deliberately ignored, as are temporary and local development files. The app's live data is outside the cloned repository. Saved sessions, stopwatch exports and backup files should stay out of source control.
 
-For distribution to someone who only wants to run the application, the release artifact is the built `NullHour.exe`. Include the requirements and usage information from the README in the release notes. The executable itself also needs the compatible Windows .NET Framework runtime. The source repository contains no committed build products, installer or package manager lockfile.
+Generated `bin/`, `dist/` and `.tools/` files stay outside source control. The release workflow attaches the installer, portable executable and checksums to the GitHub release. The app requires the Windows .NET Framework runtime.
 
-Before sharing a new version, build from a clean source checkout and run the full suite. Check the tray restore behavior, all three independent clocks, notifications, and process handoff in a normal desktop session. If the interface has changed, refresh the documentation screenshots. The executable can be shared separately from the source tree as a release asset.
+Before sharing a new version, build from a clean source checkout and run the full suite. Check the tray restore behavior, all three independent clocks, notifications, and process handoff in a normal desktop session. If the interface has changed, refresh the documentation screenshots.
 
-The repository currently has no selected license or published release location. Those decisions are left to the repository owner.
+The repository owner can select a project license and publish the draft release when ready. The generated executables are unsigned.
 
 For a source-level explanation of data contracts, timing behavior and Windows integration, see [architecture](architecture.md).

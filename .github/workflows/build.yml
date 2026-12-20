@@ -1,0 +1,91 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Validate version
+        id: version
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . .\tools\ProjectVersion.ps1
+          $version = Get-NullHourVersion -RepositoryRoot $PWD.Path
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match VERSION $version."
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Run tests
+        shell: powershell
+        run: .\test.ps1
+
+      - name: Prepare Inno Setup
+        id: inno
+        shell: powershell
+        run: |
+          $compiler = .\tools\Get-InnoSetup.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'inno-6.7.1')
+          "compiler=$compiler" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build installer and portable executable
+        shell: powershell
+        env:
+          INNO_COMPILER: ${{ steps.inno.outputs.compiler }}
+        run: .\build-installer.ps1 -CompilerPath $env:INNO_COMPILER
+
+      - name: Verify install, upgrade and removal
+        shell: powershell
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          .\tests\InstallerSmokeTest.ps1 `
+            -SetupPath (Join-Path $PWD "dist\NullHour-Setup-$env:APP_VERSION-x64.exe") `
+            -PortablePath (Join-Path $PWD "dist\NullHour-$env:APP_VERSION-x64.exe") `
+            -Version $env:APP_VERSION
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: null-hour-windows
+          path: |
+            dist/NullHour-Setup-${{ steps.version.outputs.version }}-x64.exe
+            dist/NullHour-${{ steps.version.outputs.version }}-x64.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: null-hour-windows
+          path: release
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$RELEASE_TAG" --verify-tag --draft \
+            --title "null:hour $VERSION" --generate-notes \
+            "release/NullHour-Setup-$VERSION-x64.exe" \
+            "release/NullHour-$VERSION-x64.exe" "release/SHA256SUMS.txt"

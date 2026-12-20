@@ -4,13 +4,17 @@ null:hour combines a block countdown, a stopwatch with laps, and a one-off alarm
 
 ## The window
 
-The small title bar contains the app name and four controls. **LOCK** toggles stay-on-top, the gear opens settings, **_** minimizes to the taskbar, and **×** hides the application in the system tray. Drag the title bar to move the window. Opening or restoring the app docks it at the bottom right of the applicable monitor's work area.
+The small title bar contains the app name and four controls. **LOCK** toggles stay-on-top, the gear opens or closes settings, **_** minimizes to the taskbar, and **×** hides the application in the system tray. Drag the title bar to move the window. Opening or restoring the app docks it at the bottom right of the applicable monitor's work area.
 
 Click the larger green title or down arrow to switch modes. The dropdown lists only the other two modes. A suffix such as `TIMER://25:00` or `STOPWATCH://00:01:20` reflects that mode's clock, with `NULL` at zero. The choice of page does not affect the other clocks.
 
 The window defaults to 380 × 510 device-independent units, equivalent to pixels at 100% Windows scaling. Resizing is disabled by default. Unlock it in settings for a custom size, using the edges or corners. Its minimum size is 380 × 390. Locking resizing restores the default size, and unlocking restores the last custom dimensions.
 
-When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. Right-click the tray icon for **Open null:hour**, start/stop or reset controls, and **Quit**. Taskbar and tray hover text lists only the currently running tools and their times. When all are idle, the hover text is `null:hour`.
+When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. The tray and taskbar share the same themed right-click menu. Both contain **Open null:hour**, active Timer or Stopwatch playback controls, **Reset Timer**, a separator, the three mode buttons, another separator, **Lock on top**, **Settings**, **Reload null:hour**, a final separator and **Quit**. Reload saves sessions and preferences before handing off to a replacement instance. Taskbar and tray hover text lists only the currently running tools and their times. When all are idle, the hover text is `null:hour`.
+
+Right-click null:hour's main taskbar button to open its custom black menu. It follows the selected theme color and phosphor intensity, including text, hover states and disabled commands. Use it to open the app, switch modes, start or stop the active Timer or Stopwatch, reset the Timer, toggle Lock, open Settings or quit. Shift + right-click preserves the standard Windows menu, including Pin/Unpin. The replacement runs only while null:hour is running. Other apps retain their normal right-click behavior. If the taskbar button cannot be identified, Windows handles the click normally.
+
+In both menus, only **Lock on top** has a checkmark. The mode entries are ordinary buttons. Toggling Lock keeps the menu open so you can choose another command. Clicking outside or pressing Escape closes it normally.
 
 ## Timer
 
@@ -33,7 +37,7 @@ Editing a preset used by a running or partially paused countdown preserves that 
 
 ### Main clock
 
-The main Timer clock uses `MM:SS` below one hour and `HH:MM:SS` at one hour or above. When stopped or paused, click a number field or the clock to open separate hour, minute and second input fields. Custom durations range from `00:00:00` through `03:00:00`.
+The main Timer clock shows large hours and minutes, with smaller seconds to their right. Seconds are hidden for a stopped whole-minute value and remain available in the inline editor. Opening the editor keeps the hours and minutes in the same position. Mode titles and taskbar previews use compact duration text. Custom durations range from `00:00:00` through `03:00:00`.
 
 - Tab moves between fields and Shift+Tab moves backwards.
 - Enter from hours advances to minutes. Enter from minutes or seconds saves the edited time.
@@ -41,6 +45,8 @@ The main Timer clock uses `MM:SS` below one hour and `HH:MM:SS` at one hour or a
 - Drag the displayed number fields up/right to increase their corresponding units, and down/left to decrease them. The value stops at zero or the maximum.
 
 Editing a paused clock to a different time creates a new ready block of that length. An unchanged edit preserves the paused countdown.
+
+Reset is disabled while the displayed Timer is zero.
 
 ## Stopwatch
 
@@ -74,20 +80,22 @@ The Alarm provides two ways to set a one-off notification. The two options retai
 | Option | Meaning | Example |
 | --- | --- | --- |
 | **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `09:00`. | `21:30` schedules 9:30 PM. |
-| **IN A WHILE** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30` schedules an alarm in 30 minutes. |
+| **IN EXACTLY** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30` schedules an alarm in 30 minutes. |
 
 Click an option, then click the main clock to edit its hours and minutes inline. Tab or Enter from the hours field advances to minutes, and Shift+Tab returns to hours. Enter from the minutes field sets an alarm. Click away to save a valid draft, or use Escape to cancel editing. You can also drag the hours and minutes up/right or down/left while the alarm is idle.
 
 - Time-of-day hours range from 00 to 23, and minutes range from 00 to 59. Dragging wraps across midnight. `00:00` is a valid midnight alarm.
 - Relative delays support a range of zero to 365 days. A zero delay can be saved but cannot arm an alarm. A valid nonzero delay is required to start it. The idle clock shows hours and minutes, with seconds included for zero and existing second-precision durations.
 
-Press **SET ALARM**, double-click the main clock or its inline fields, or double-click the selected option to set the current alarm. When armed, the main clock counts down in hours, minutes and seconds and the smaller line above it shows the scheduled local weekday and AM/PM time (for example, `ALARM SET / Thu 09:30 PM`). Invalid fields must be corrected before an alarm can be set.
+Press **SET ALARM**, double-click the main clock or its inline fields, or double-click the selected option to set the current alarm. When armed, the main clock counts down in hours, minutes and seconds. The line above it shows the remaining hours and minutes, rounded up (for example, `ALARM IN 00:30`). Invalid fields must be corrected before an alarm can be set.
+
+Double-click shortcuts ignore zero drafts in both alarm options. To schedule midnight explicitly, use **SET ALARM** with `00:00` in **AT A TIME**.
 
 When an alarm is armed, press **CANCEL** to stop it. When idle, the same button becomes **RESET** and clears the selected option's clock to zero. Resetting one option preserves the value stored for the other. The app allows one armed alarm at a time.
 
 ## Settings
 
-Open the gear icon and use **[ WRITE CONFIG ]** to apply and save changes. Use **[ESC]** or Escape to leave the settings screen without applying pending changes.
+Open the gear icon to change settings. Every change applies and saves immediately while the panel stays open. Use **[ESC]** or Escape to leave the settings screen. Closing the panel keeps your changes.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -95,9 +103,10 @@ Open the gear icon and use **[ WRITE CONFIG ]** to apply and save changes. Use *
 | Default startup page | Timer | The page to show on a launch or restore when none of the tools has a session that takes priority. Choices are Timer, Stopwatch and Alarm. |
 | Unlock window resizing | Off | Allows resizing from the edges and corners and remembers the custom window dimensions. |
 | Timer and alarm sounds | On | Plays Windows system sounds for a completion or an alarm. |
-| Glow + subtle glitch | On | Controls the Timer and Stopwatch glow and occasional glitch effects. |
-| Phosphor brightness | 90% | Changes the opacity of the application content and settings. Range is 35–100%. |
-| Drag sensitivity | 5 out of 10 | Controls the change in time for each unit of pointer movement. Higher values require less movement. Applies to editable Timer and Alarm clocks and Timer presets. |
+| Glow + subtle glitch | On | Controls clock glow and occasional Timer and Stopwatch glitch effects. |
+| Phosphor color | Phosphor Green | Click one of the eight colored squares at the bottom to choose Phosphor Green, Neon Red, Electric Blue, Solar Yellow, Neon Purple, Neon Pink, Plasma Orange or White. Every theme keeps the black background. The interface and tray icon change immediately. The selected square is outlined. Hover over a square to see its name. |
+| Phosphor intensity | 100% | Adjusts interface opacity from 35–100% with immediate visual feedback. |
+| Drag sensitivity | 5 out of 10 | Controls the change in time for each unit of pointer movement. Higher values require less movement. Applies to editable Timer and Alarm clocks and Timer presets. Both axes work throughout a single drag, so moving up and right combines the increase, and opposing movements offset one another. |
 
 **LOCK / LOCKED** is a separate control in the title bar. Its state is saved automatically.
 
@@ -122,9 +131,13 @@ Preferences and sessions are saved under `%LOCALAPPDATA%\NullHour`. The files in
 
 To back up your saved sessions, quit using the tray menu and copy the data folder to a safe location. To restore a backup, quit the app, preserve the current `state.json`, and replace it with a known-good copy named `state.json`. Reopen the app to load it. The backup file is retained for manual recovery, and unreadable current state falls back to fresh defaults.
 
-To update, quit the app, build or copy the replacement `NullHour.exe` into your chosen application directory, then open it again. The local settings and sessions remain available. If Windows startup points to an old location after moving the executable, open settings in the new location and save **Start minimized with Windows** again.
+To update an installed copy, quit the app from its tray menu and run the new installer. Setup prompts you to quit if a copy is still running. Your local settings and sessions remain available.
 
-To remove the app, first disable Windows startup in settings and save, quit from the tray, and delete the application files. The local data directory can be retained for later use or deleted separately if you want to permanently remove your settings and saved sessions. Export or back up useful stopwatch sessions before deleting the data directory.
+For a portable copy, quit the app, replace the executable and open it again. If Windows startup points to an old location after moving the executable, open settings in the new location and toggle **Start minimized with Windows** off and on.
+
+To remove an installed copy, quit from the tray and use **Settings → Apps → Installed apps** in Windows. The uninstaller removes the matching startup entry and keeps saved sessions. To remove a portable copy, disable Windows startup in the app, quit and delete the executable.
+
+The local data directory can be deleted separately to permanently remove settings and saved sessions. Export or back up useful stopwatch sessions first.
 
 ## Troubleshooting
 

@@ -35,20 +35,55 @@ namespace NullHour {
         }
     }
 
+    sealed class TaskbarMenuRenderer : Forms.ToolStripRenderer {
+        readonly Func<string, Drawing.Color> color;
+        public TaskbarMenuRenderer(Func<string, Drawing.Color> color) { this.color = color; }
+        protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e) {
+            using (var brush = new Drawing.SolidBrush(Drawing.Color.Black)) e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+        protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e) {
+            using (var pen = new Drawing.Pen(color("Line"))) e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+        protected override void OnRenderImageMargin(Forms.ToolStripRenderEventArgs e) { }
+        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e) {
+            var bounds = new Drawing.Rectangle(Drawing.Point.Empty, e.Item.Size);
+            bool selected = e.Item.Enabled && (e.Item.Selected || e.Item.Pressed);
+            using (var brush = new Drawing.SolidBrush(selected ? color("HoverBackground") : Drawing.Color.Black)) e.Graphics.FillRectangle(brush, bounds);
+            if (selected) using (var pen = new Drawing.Pen(color("Green"))) e.Graphics.DrawRectangle(pen, 0, 0, bounds.Width - 1, bounds.Height - 1);
+        }
+        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e) {
+            var foreground = color(!e.Item.Enabled ? "Muted" : e.Item.Selected || e.Item.Pressed ? "Highlight" : "Green");
+            Forms.TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, foreground, e.TextFormat);
+        }
+        protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e) {
+            if (e.Item.Name != "Lock") return;
+            Forms.TextRenderer.DrawText(e.Graphics, "✓", e.Item.Font, e.ImageRectangle, color("Green"), Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
+        }
+        protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e) {
+            using (var pen = new Drawing.Pen(color("Outline"))) e.Graphics.DrawLine(pen, 8, e.Item.Height / 2, Math.Max(8, e.Item.Width - 9), e.Item.Height / 2);
+        }
+    }
+
     public class Desktop {
         readonly string directory;
         readonly EventWaitHandle signal;
         readonly EventWaitHandle shutdown;
         readonly bool startup;
+        readonly Action<bool> setStartup;
+        readonly Action<string> launchReplacement;
         readonly string executable = typeof(Program).Assembly.Location;
         readonly Random random = new Random();
         TimerEngine engine;
         Window window;
         Forms.NotifyIcon tray;
-        Forms.ToolStripMenuItem trayPlay;
+        Forms.ContextMenuStrip taskbarMenu;
+        TaskbarMenuInput taskbarInput;
         DispatcherTimer timer;
         IntPtr handle;
         bool quitting, loading, firstHide = true, applyingWindowSizing, windowSizeChanged;
+        bool settingsOpen, startupEnabled;
+        bool changingLock, reloading;
+        string startupError;
         string persistenceError;
         DateTime savedAt, glitchedAt;
         int iconMinute = -1;
@@ -66,11 +101,12 @@ namespace NullHour {
         sealed class ClockDrag {
             public Button Button;
             public bool Moved;
-            public int Steps, Axis;
+            public int Steps;
             public Point Start;
             public Action<int> Apply;
         }
         ClockDrag clockDrag;
+        Button lastDraggedButton;
         string restoreMonitor;
         sealed class LapEdit {
             public Lap Lap;
@@ -81,6 +117,7 @@ namespace NullHour {
         }
         LapEdit activeLapEdit;
         string alarmInputMode = "clock";
+        string selectedTheme = ThemeCatalog.DefaultId;
         struct NativePoint { public int X, Y; }
         [DllImport("user32.dll")] static extern bool GetCursorPos(out NativePoint point);
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(NativePoint point);
@@ -91,10 +128,19 @@ namespace NullHour {
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         public Desktop(EventWaitHandle signal, EventWaitHandle shutdown, bool startup)
             : this(signal, startup, AppIdentity.StateDirectory) { this.shutdown = shutdown; }
         internal Desktop(EventWaitHandle signal, bool startup, string directory) {
             this.signal = signal; this.startup = startup; this.directory = directory;
+            setStartup = delegate(bool enabled) { DesktopIntegration.SetStartup(executable, enabled); };
+            launchReplacement = delegate(string arguments) {
+                using (var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, arguments) {
+                    UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)
+                })) {
+                    if (process == null) throw new InvalidOperationException("The replacement process did not start.");
+                }
+            };
         }
         T Find<T>(string name) where T : class { return window.FindName(name) as T; }
         void Click(string name, Action action) { Find<Button>(name).Click += delegate { action(); }; }
@@ -104,6 +150,7 @@ namespace NullHour {
             engine.Mode = engine.PreferredMode(DateTime.UtcNow);
             var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             using (var stream = typeof(Program).Assembly.GetManifestResourceStream("MainWindow.xaml")) window = (Window)XamlReader.Load(stream);
+            ApplyTheme();
             WindowChrome.SetWindowChrome(window, new WindowChrome {
                 CaptionHeight = 0, ResizeBorderThickness = new Thickness(0),
                 GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
@@ -145,6 +192,13 @@ namespace NullHour {
                 source = HwndSource.FromHwnd(handle);
                 source.AddHook(Hook);
                 CreateTaskbar();
+                taskbarMenu = CreateTaskbarMenu();
+                taskbarInput = new TaskbarMenuInput(delegate(Drawing.Point point) {
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate { ShowTaskbarMenu(point); }));
+                }, delegate(string message) {
+                    window.Dispatcher.BeginInvoke(new Action(delegate { SetStatus(message); }));
+                });
+                taskbarInput.Start();
             };
             window.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
                 FinishClockDrag();
@@ -156,11 +210,16 @@ namespace NullHour {
                 if (!quitting && !window.Topmost && window.IsVisible && !IsTaskbarUnderPointer()) Hide();
             };
             window.Closed += delegate {
+                if (taskbarInput != null) taskbarInput.Dispose();
+                if (taskbarMenu != null) taskbarMenu.Dispose();
                 timer.Stop(); Save();
                 if (source != null) source.RemoveHook(Hook);
                 tray.Visible = false;
                 if (tray.Icon != null) tray.Icon.Dispose();
-                tray.Dispose(); application.Shutdown();
+                var trayMenu = tray.ContextMenuStrip;
+                tray.Dispose();
+                if (trayMenu != null) trayMenu.Dispose();
+                application.Shutdown();
             };
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
             timer.Tick += delegate { Tick(true); };
@@ -171,8 +230,10 @@ namespace NullHour {
             application.Run(window);
         }
         void Wire() {
+            CreateThemeSwatches();
             window.PreviewMouseDown += delegate(object sender, MouseButtonEventArgs e) {
                 var target = e.OriginalSource as DependencyObject;
+                if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1) lastDraggedButton = null;
                 if (!Within(target, Find<Button>("TimerResetButton"))) timerResetOnce = false;
                 FinishOutsideTimerEdit(target);
             };
@@ -194,9 +255,9 @@ namespace NullHour {
             Click("StopwatchResetButton", delegate { engine.ResetStopwatch(); Save(); Render(); RenderLaps(); });
             Click("LapButton", delegate { engine.AddLap(DateTime.UtcNow); Save(); RenderLaps(); });
             Click("SaveSessionButton", SaveSession);
-            Click("SettingsButton", OpenSettings);
+            Click("SettingsButton", delegate { if (settingsOpen) CloseOverlay(); else OpenSettings(); });
             Click("BackButton", CloseOverlay);
-            Click("SaveButton", SaveSettings);
+            WireLiveSettings();
             Click("AlarmClockModeButton", delegate { SelectAlarmInputMode("clock"); });
             Click("AlarmDelayModeButton", delegate { SelectAlarmInputMode("delay"); });
             WireDoubleClick(Find<Button>("AlarmClockModeButton"), delegate { StartAlarmOption("clock"); });
@@ -204,7 +265,7 @@ namespace NullHour {
             Click("AlarmClockButton", BeginAlarmClockEdit);
             WireClockDrag("AlarmClockButton", "AlarmClockText", true);
             WireClockFields(true);
-            WireDoubleClick((UIElement)Find<Button>("AlarmClockButton").Parent, SetAlarm);
+            WireDoubleClick((UIElement)Find<Button>("AlarmClockButton").Parent, QuickSetAlarm);
             Click("SetAlarmButton", SetAlarm);
             Click("CancelAlarmButton", CancelOrResetAlarm);
             for (int i = 0; i < 4; i++) {
@@ -274,6 +335,11 @@ namespace NullHour {
         void WireDoubleClick(UIElement area, Action action) {
             area.PreviewMouseDown += delegate(object sender, MouseButtonEventArgs e) {
                 if (e.ChangedButton != MouseButton.Left || e.ClickCount != 2) return;
+                // WPF can count a recent drag press as the first press of a double-click.
+                if (lastDraggedButton != null && Within(lastDraggedButton, area)) {
+                    lastDraggedButton = null;
+                    return;
+                }
                 e.Handled = true; FinishClockDrag(); action();
             };
         }
@@ -281,7 +347,12 @@ namespace NullHour {
             if (engine.AlarmArmed || !FinishAlarmClockEdit(true, true)) return false;
             SetAlarmInputMode(mode); Save(); Render(); return true;
         }
-        void StartAlarmOption(string mode) { if (SelectAlarmInputMode(mode)) SetAlarm(); }
+        void StartAlarmOption(string mode) { if (SelectAlarmInputMode(mode)) QuickSetAlarm(); }
+        void QuickSetAlarm() {
+            if (engine.AlarmArmed || !FinishAlarmClockEdit(true, true)) return;
+            int seconds = alarmInputMode == "clock" ? engine.Settings.AlarmClockSeconds : engine.Settings.AlarmDelaySeconds;
+            if (seconds > 0 && (alarmInputMode != "clock" || seconds / 60 > 0)) SetAlarm();
+        }
         TextBox[] ClockFields(bool alarm) {
             string prefix = alarm ? "Alarm" : "Timer";
             return (alarm ? new[] { "Hours", "Minutes" } : new[] { "Hours", "Minutes", "Seconds" })
@@ -359,7 +430,7 @@ namespace NullHour {
                 int character = label.ActualWidth > 0 ? (int)(Math.Max(0, e.GetPosition(label).X) / label.ActualWidth * label.Text.Length) : 0;
                 clockEditField = label.Text.Take(Math.Min(character, label.Text.Length)).Count(c => c == ':');
                 if (alarm) clockEditField = Math.Min(1, clockEditField);
-                else if (label.Text.Count(c => c == ':') == 1) clockEditField++;
+                else if (e.GetPosition(Find<TextBlock>("TimerSecondsText")).X >= 0) clockEditField = 2;
                 StartClockDrag(button, alarm, clockEditField, e.GetPosition(window));
             });
         }
@@ -380,9 +451,13 @@ namespace NullHour {
             };
             button.PreviewMouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e) {
                 if (clockDrag == null || clockDrag.Button != button) return;
-                bool moved = clockDrag.Moved;
+                if (!clockDrag.Moved) {
+                    // ButtonBase must release its own capture to raise Click on a plain press.
+                    clockDrag = null;
+                    return;
+                }
                 FinishClockDrag();
-                if (moved) e.Handled = true;
+                e.Handled = true;
             };
             button.LostMouseCapture += delegate { if (clockDrag != null && clockDrag.Button == button) FinishClockDrag(); };
         }
@@ -395,7 +470,10 @@ namespace NullHour {
             int unit = field == 0 ? 3600 : field == 1 ? 60 : 1;
             clockDrag = new ClockDrag { Button = button, Start = point, Apply = delegate(int steps) {
                 if (alarm) engine.AdjustAlarmClock(initial, field == 0, steps, timeOfDay);
-                else engine.SetTimerClock((int)Math.Max(0, Math.Min(TimerEngine.MaxTimerSeconds, initial + (long)steps * unit)));
+                else {
+                    int adjusted = (int)Math.Max(0, Math.Min(TimerEngine.MaxTimerSeconds, initial + (long)steps * unit));
+                    if (adjusted != engine.Remaining) engine.SetTimerClock(adjusted);
+                }
             } };
         }
         void StartPresetDrag(Button button, int slot, Point point) {
@@ -408,14 +486,17 @@ namespace NullHour {
         void UpdateClockDrag(Point point) {
             var drag = clockDrag;
             if (drag == null) return;
-            double x = point.X - drag.Start.X, y = drag.Start.Y - point.Y;
-            if (drag.Axis == 0) {
-                if (Math.Max(Math.Abs(x), Math.Abs(y)) < 4) return;
-                drag.Axis = Math.Abs(x) > Math.Abs(y) ? 1 : 2;
+            Vector displacement = point - drag.Start;
+            if (!drag.Moved) {
+                if (displacement.LengthSquared < 16) return;
                 drag.Moved = true;
-                drag.Button.Cursor = drag.Axis == 1 ? Cursors.SizeWE : Cursors.SizeNS;
+                drag.Button.Cursor = Cursors.SizeAll;
             }
-            int steps = (int)((drag.Axis == 1 ? x : y) * engine.Settings.DragSensitivity / 30);
+            // Both axes contribute to one signed displacement. Right and up add;
+            // left and down subtract. The original press anchors the calculation
+            // so changing direction or returning to it never loses partial steps.
+            double distance = displacement.X - displacement.Y;
+            int steps = (int)(distance * engine.Settings.DragSensitivity / 30);
             if (steps == drag.Steps) return;
             drag.Steps = steps;
             drag.Apply(steps);
@@ -427,7 +508,10 @@ namespace NullHour {
             clockDrag = null;
             drag.Button.ClearValue(FrameworkElement.CursorProperty);
             if (drag.Button.IsMouseCaptured) drag.Button.ReleaseMouseCapture();
-            if (drag.Moved) Save();
+            if (drag.Moved) {
+                lastDraggedButton = drag.Button;
+                Save();
+            }
         }
         void Hide() {
             FinishClockDrag();
@@ -551,6 +635,9 @@ namespace NullHour {
             FinishAlarmClockEdit(true, false);
             alarmInputMode = mode == "clock" ? "clock" : "delay";
             engine.Settings.AlarmEntryMode = alarmInputMode;
+            UpdateAlarmModeColors();
+        }
+        void UpdateAlarmModeColors() {
             Find<Button>("AlarmClockModeButton").BorderBrush = Brush(alarmInputMode == "clock" ? "#9BFFAF" : "#294332");
             Find<Button>("AlarmDelayModeButton").BorderBrush = Brush(alarmInputMode == "delay" ? "#9BFFAF" : "#294332");
         }
@@ -688,6 +775,10 @@ namespace NullHour {
             long total = (long)Math.Max(0, seconds);
             return string.Format("{0:00}:{1:00}:{2:00}", total / 3600, (total / 60) % 60, total % 60);
         }
+        static string FormatAlarmStatus(double seconds) {
+            long minutes = (long)Math.Ceiling(Math.Max(0, seconds) / 60);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "ALARM IN {0:00}:{1:00}", minutes / 60, minutes % 60);
+        }
         void BeginLapEdit(LapEdit edit) {
             if (activeLapEdit != edit) {
                 FinishLapEdit(true, false);
@@ -771,28 +862,134 @@ namespace NullHour {
             using (var dc = visual.RenderOpen()) dc.DrawText(new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Consolas"), 18, Brush("#9BFFAF"), 1.0), new Point(0, 0));
             var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(24, 24, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual); bitmap.Freeze(); return bitmap;
         }
+        Forms.ContextMenuStrip CreateThemedMenu() {
+            var font = new Drawing.Font("Consolas", 9, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Point);
+            var menu = new Forms.ContextMenuStrip {
+                Font = font, BackColor = Drawing.Color.Black, ForeColor = MenuColor("Green"),
+                ShowImageMargin = false, ShowCheckMargin = true, DropShadowEnabled = false,
+                Padding = new Forms.Padding(3), Renderer = new TaskbarMenuRenderer(MenuColor)
+            };
+            menu.Disposed += delegate { font.Dispose(); };
+            bool keepOpen = false;
+            menu.ItemClicked += delegate(object sender, Forms.ToolStripItemClickedEventArgs e) {
+                keepOpen = e.ClickedItem.Name == "Lock";
+                if (keepOpen && menu.IsHandleCreated) {
+                    menu.AutoClose = false;
+                    menu.BeginInvoke(new Action(delegate { if (!menu.IsDisposed) menu.AutoClose = true; }));
+                }
+            };
+            menu.Closing += delegate(object sender, Forms.ToolStripDropDownClosingEventArgs e) {
+                if ((e.CloseReason == Forms.ToolStripDropDownCloseReason.ItemClicked && keepOpen) ||
+                    (e.CloseReason == Forms.ToolStripDropDownCloseReason.AppFocusChange && changingLock)) e.Cancel = true;
+                if (!e.Cancel) keepOpen = false;
+            };
+            return menu;
+        }
+        void SetMenuItemSpacing(Forms.ContextMenuStrip menu) {
+            foreach (Forms.ToolStripItem item in menu.Items) if (!(item is Forms.ToolStripSeparator)) item.Padding = new Forms.Padding(8, 5, 8, 5);
+        }
+        Forms.ContextMenuStrip CreateTaskbarMenu() {
+            var menu = CreateThemedMenu();
+            menu.Items.Add(new Forms.ToolStripMenuItem("Open null:hour", null, delegate { Show(); }) { Name = "Open" });
+            menu.Items.Add(new Forms.ToolStripMenuItem("Start / resume", null, delegate { ToggleActive(); }) { Name = "Play" });
+            menu.Items.Add(new Forms.ToolStripMenuItem("Reset Timer", null, delegate { ResetTimer(); }) { Name = "Reset" });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            foreach (string mode in new[] { "timer", "stopwatch", "alarm" }) {
+                string selected = mode;
+                menu.Items.Add(new Forms.ToolStripMenuItem(char.ToUpper(mode[0]) + mode.Substring(1), null, delegate { ShowTaskbarMode(selected); }) { Name = mode });
+            }
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(new Forms.ToolStripMenuItem("Lock on top", null, delegate { ToggleMenuLock(menu); }) { Name = "Lock" });
+            menu.Items.Add(new Forms.ToolStripMenuItem("Settings", null, delegate { Show(); OpenSettings(); }) { Name = "Settings" });
+            menu.Items.Add(new Forms.ToolStripMenuItem("Reload null:hour", null, delegate { Reload(); }) { Name = "Reload" });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(new Forms.ToolStripMenuItem("Quit", null, delegate { Quit(); }) { Name = "Quit" });
+            SetMenuItemSpacing(menu);
+            return menu;
+        }
+        Forms.ContextMenuStrip CreateTrayMenu() {
+            var menu = CreateTaskbarMenu();
+            menu.Opening += delegate { Render(); RefreshMenu(menu); };
+            return menu;
+        }
+        void ToggleMenuLock(Forms.ContextMenuStrip menu) {
+            changingLock = true;
+            try {
+                window.Topmost = !window.Topmost; engine.Settings.StayOnTop = window.Topmost; UpdatePin(); Save();
+                RefreshMenus();
+            } finally { changingLock = false; }
+        }
+        void Reload() {
+            if (reloading) return;
+            try {
+                FinishClockDrag();
+                FinishAlarmClockEdit(true, false); FinishTimerClockEdit(true, false); FinishPresetEdit(true, false); FinishLapEdit(true, false);
+                Save();
+                if (persistenceError != null) throw new IOException(persistenceError);
+                reloading = true;
+                launchReplacement(window.IsVisible && window.WindowState != WindowState.Minimized ? "" : "--startup");
+            } catch {
+                reloading = false;
+                SetStatus("Could not reload null:hour");
+                if (tray != null) tray.ShowBalloonTip(5000, AppIdentity.Brand, "Could not reload null:hour. The current instance is still running.", Forms.ToolTipIcon.Warning);
+            }
+            RefreshMenus();
+        }
+        void ShowTaskbarMode(string mode) {
+            Show();
+            engine.Mode = mode; UpdateModeView(); Render(); RenderLaps(); Save();
+        }
+        void ShowTaskbarMenu(Drawing.Point point) {
+            if (quitting || taskbarMenu == null) return;
+            CaptureRestoreMonitorAtPoint(point, true);
+            Render(); RefreshTaskbarMenu();
+            var work = Forms.Screen.FromPoint(point).WorkingArea;
+            int width = taskbarMenu.GetPreferredSize(Drawing.Size.Empty).Width;
+            var anchor = new Drawing.Point(Math.Min(work.Right, Math.Max(work.Left + width, point.X + width / 2)), Math.Min(point.Y, work.Bottom));
+            taskbarMenu.Show(anchor, Forms.ToolStripDropDownDirection.AboveLeft);
+            SetForegroundWindow(taskbarMenu.Handle);
+        }
+        Drawing.Color MenuColor(string key) {
+            var color = TrayColor(key); double intensity = engine.Settings.Brightness;
+            return Drawing.Color.FromArgb((int)Math.Round(color.R * intensity), (int)Math.Round(color.G * intensity), (int)Math.Round(color.B * intensity));
+        }
+        void RefreshTaskbarMenu() {
+            RefreshMenu(taskbarMenu);
+        }
+        void RefreshMenus() {
+            RefreshTaskbarMenu();
+            if (tray != null) RefreshMenu(tray.ContextMenuStrip);
+        }
+        void RefreshMenu(Forms.ContextMenuStrip menu) {
+            if (menu == null) return;
+            menu.ForeColor = MenuColor("Green");
+            bool running = engine.Mode == "timer" ? engine.Running : engine.StopwatchRunning;
+            if (menu.Items["Play"] != null) {
+                menu.Items["Play"].Text = engine.Mode == "alarm" ? "Alarm mode" : running ? (engine.Mode == "stopwatch" ? "Stop" : "Pause") : "Start / resume";
+                menu.Items["Play"].Enabled = engine.Mode == "stopwatch" || (engine.Mode == "timer" && engine.Duration > 0);
+            }
+            foreach (string mode in new[] { "timer", "stopwatch", "alarm" }) ((Forms.ToolStripMenuItem)menu.Items[mode]).Checked = false;
+            ((Forms.ToolStripMenuItem)menu.Items["Lock"]).Checked = window.Topmost;
+            if (menu.Items["Reload"] != null) menu.Items["Reload"].Enabled = !reloading;
+            foreach (Forms.ToolStripItem item in menu.Items) item.ForeColor = MenuColor(item.Enabled ? "Green" : "Muted");
+            menu.Invalidate(true);
+        }
         void CreateTray() {
             tray = new Forms.NotifyIcon { Visible = true, Text = AppIdentity.Brand };
-            var menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("Open null:hour", null, delegate { Show(); });
-            trayPlay = (Forms.ToolStripMenuItem)menu.Items.Add("Start", null, delegate { ToggleActive(); });
-            menu.Items.Add("Reset Timer block", null, delegate { ResetTimer(); });
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("Quit", null, delegate { Quit(); });
-            tray.ContextMenuStrip = menu;
+            tray.ContextMenuStrip = CreateTrayMenu();
             tray.MouseClick += delegate(object sender, Forms.MouseEventArgs e) { if (e.Button == Forms.MouseButtons.Left) Show(); };
             tray.BalloonTipClicked += delegate { Show(); };
             UpdateIcon(25);
         }
-        void UpdateIcon(int minutes) {
+        void UpdateIcon(int minutes, bool refreshWindowIcon = false) {
             if (minutes == iconMinute) return;
             iconMinute = minutes;
             using (var bitmap = new Drawing.Bitmap(32, 32)) {
                 using (var graphics = Drawing.Graphics.FromImage(bitmap)) {
                     graphics.Clear(Drawing.Color.Black);
-                    using (var pen = new Drawing.Pen(Drawing.Color.FromArgb(110, 220, 140), 2)) graphics.DrawRectangle(pen, 1, 1, 29, 29);
+                    using (var pen = new Drawing.Pen(TrayColor("Title"), 2)) graphics.DrawRectangle(pen, 1, 1, 29, 29);
                     using (var font = new Drawing.Font("Consolas", minutes > 99 ? 13 : 17, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel))
-                    using (var brush = new Drawing.SolidBrush(Drawing.Color.FromArgb(155, 255, 175)))
+                    using (var brush = new Drawing.SolidBrush(TrayColor("Green")))
                     using (var format = new Drawing.StringFormat { Alignment = Drawing.StringAlignment.Center, LineAlignment = Drawing.StringAlignment.Center }) graphics.DrawString(minutes.ToString(), font, brush, new Drawing.RectangleF(0, 0, 32, 32), format);
                 }
                 var native = bitmap.GetHicon();
@@ -800,7 +997,10 @@ namespace NullHour {
                     var previous = tray.Icon;
                     using (var borrowed = Drawing.Icon.FromHandle(native)) tray.Icon = (Drawing.Icon)borrowed.Clone();
                     if (previous != null) previous.Dispose();
-                    if (window.Icon == null) window.Icon = Imaging.CreateBitmapSourceFromHIcon(native, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+                    if (window.Icon == null || refreshWindowIcon) {
+                        var icon = Imaging.CreateBitmapSourceFromHIcon(native, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+                        icon.Freeze(); window.Icon = icon;
+                    }
                 } finally { DestroyIcon(native); }
             }
         }
@@ -835,7 +1035,11 @@ namespace NullHour {
             double stopwatchElapsed = engine.StopwatchElapsed(now);
             string stopwatchClock = FormatElapsed(stopwatchElapsed);
             string alarmClock = engine.AlarmArmed ? FormatElapsed(Math.Ceiling(engine.AlarmRemaining(now))) : "--:--";
-            Find<TextBlock>("TimerText").Text = timerClock; Find<TextBlock>("GlitchText").Text = timerClock;
+            string hoursMinutes = string.Format("{0:00}:{1:00}", seconds / 3600, (seconds / 60) % 60);
+            Find<TextBlock>("TimerText").Text = hoursMinutes; Find<TextBlock>("GlitchText").Text = hoursMinutes;
+            var timerSeconds = Find<TextBlock>("TimerSecondsText");
+            timerSeconds.Text = ":" + (seconds % 60).ToString("00");
+            timerSeconds.Visibility = seconds % 60 != 0 || engine.Running ? Visibility.Visible : Visibility.Hidden;
             var clockButton = Find<Button>("TimerClockButton");
             clockButton.IsEnabled = !engine.Running;
             clockButton.ToolTip = engine.Running ? "Pause to edit the Timer clock" : "Drag hours, minutes or seconds up/right to increase, down/left to decrease. Click to type.";
@@ -860,11 +1064,11 @@ namespace NullHour {
             cancelOrReset.IsEnabled = true;
             cancelOrReset.Content = engine.AlarmArmed ? "CANCEL" : "RESET";
             cancelOrReset.ToolTip = engine.AlarmArmed ? "Cancel the current alarm" : "Reset the selected alarm clock to zero";
-            Find<TextBlock>("AlarmStatusLabel").Text = engine.AlarmArmed ? "ALARM SET / " +
-                engine.AlarmDeadline.ToLocalTime().ToString("ddd hh:mm tt", System.Globalization.CultureInfo.InvariantCulture) : "NO ALARM SET";
+            Find<TextBlock>("AlarmStatusLabel").Text = engine.AlarmArmed ? FormatAlarmStatus(engine.AlarmRemaining(now)) : "NO ALARM SET";
             bool ready = !engine.Running && Math.Abs(engine.Remaining - engine.Duration) < 0.5;
             Find<Button>("TimerPlayButton").Content = engine.Running ? "Ⅱ  PAUSE" : ready ? "▶  START" : "▶  RESUME";
             Find<Button>("TimerPlayButton").IsEnabled = engine.Duration > 0 || editingTimerClock;
+            Find<Button>("TimerResetButton").IsEnabled = seconds > 0;
             Find<Button>("StopwatchPlayButton").Content = engine.StopwatchRunning ? "■  STOP" : stopwatchElapsed > 0.5 ? "▶  RESUME" : "▶  START";
             double progress = engine.Duration > 0 ? Math.Max(0, Math.Min(1, 1 - engine.Remaining / engine.Duration)) : 0;
             int blocks = (int)(progress * 24);
@@ -883,8 +1087,6 @@ namespace NullHour {
             string traySummary = previewSummary.Length <= 63 ? previewSummary : previewSummary.Replace(" / ", " ");
             tray.Text = traySummary.Substring(0, Math.Min(63, traySummary.Length));
             bool activeRunning = engine.Mode == "stopwatch" ? engine.StopwatchRunning : engine.Mode == "timer" && engine.Running;
-            trayPlay.Text = engine.Mode == "alarm" ? "Alarm mode" : activeRunning ? (engine.Mode == "stopwatch" ? "Stop" : "Pause") : "Start / resume";
-            trayPlay.Enabled = engine.Mode == "stopwatch" || (engine.Mode == "timer" && engine.Duration > 0);
             UpdateIcon((int)Math.Ceiling((engine.Mode == "stopwatch" ? stopwatchElapsed : engine.Mode == "alarm" ? engine.AlarmRemaining(DateTime.UtcNow) : engine.Remaining) / 60));
             if (window.TaskbarItemInfo != null) {
                 bool alarmProgressVisible = engine.Mode == "alarm" && engine.AlarmArmed;
@@ -893,52 +1095,142 @@ namespace NullHour {
                 window.TaskbarItemInfo.ProgressValue = taskbarProgress;
                 window.TaskbarItemInfo.Description = previewSummary;
             }
+            if (taskbarMenu != null && taskbarMenu.Visible) RefreshTaskbarMenu();
+            if (tray.ContextMenuStrip != null && tray.ContextMenuStrip.Visible) RefreshMenu(tray.ContextMenuStrip);
         }
-        static SolidColorBrush Brush(string color) { var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)); brush.Freeze(); return brush; }
+        SolidColorBrush Brush(string color) {
+            int index = Array.IndexOf(ThemeCatalog.All[0].Colors, color.ToUpperInvariant());
+            if (index >= 0) {
+                var themed = window.Resources[ThemeCatalog.ResourceKeys[index]] as SolidColorBrush;
+                if (themed != null) return themed;
+            }
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)); brush.Freeze(); return brush;
+        }
+        Drawing.Color TrayColor(string key) {
+            var color = ((SolidColorBrush)window.Resources[key]).Color;
+            return Drawing.Color.FromArgb(color.R, color.G, color.B);
+        }
+        void ApplyTheme() {
+            var theme = ThemeCatalog.Find(engine.Settings.Theme);
+            for (int i = 0; i < ThemeCatalog.ResourceKeys.Length; i++) {
+                string key = ThemeCatalog.ResourceKeys[i];
+                var color = (Color)ColorConverter.ConvertFromString(theme.Colors[i]);
+                window.Resources[key] = key == "GlowColor" ? (object)color : new SolidColorBrush(color);
+            }
+            UpdateAlarmModeColors();
+            if (tray != null) {
+                int minutes = iconMinute < 0 ? 25 : iconMinute;
+                iconMinute = -1; UpdateIcon(minutes, true);
+            }
+            if (thumbPlay != null) thumbPlay.ImageSource = Glyph("▶");
+            RefreshMenus();
+        }
+        void CreateThemeSwatches() {
+            var panel = Find<StackPanel>("ThemeSwatches");
+            var style = (Style)window.FindResource("ThemeSwatchStyle");
+            foreach (var theme in ThemeCatalog.All) {
+                var swatch = new RadioButton {
+                    Style = style, GroupName = "PhosphorColor", Tag = theme.Id, ToolTip = theme.Name,
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(theme.Colors[0]))
+                };
+                System.Windows.Automation.AutomationProperties.SetName(swatch, theme.Name);
+                swatch.Checked += delegate {
+                    selectedTheme = theme.Id;
+                    ApplyLiveSettings();
+                };
+                panel.Children.Add(swatch);
+            }
+            SelectThemeSwatch(ThemeCatalog.DefaultId);
+        }
+        void SelectThemeSwatch(string id) {
+            var theme = ThemeCatalog.Find(id);
+            foreach (RadioButton swatch in Find<StackPanel>("ThemeSwatches").Children) {
+                if ((string)swatch.Tag == theme.Id) { swatch.IsChecked = true; break; }
+            }
+            selectedTheme = theme.Id;
+        }
         void SetStatus(string message) {
             string status = persistenceError ?? message;
             if (tray != null) { string label = "null:hour / " + status; tray.Text = label.Substring(0, Math.Min(63, label.Length)); }
         }
         void ApplyDisplay() {
-            Find<Grid>("MainContent").Opacity = engine.Settings.Brightness;
-            Find<System.Windows.Controls.Border>("Overlay").Opacity = engine.Settings.Brightness;
-            var glow = engine.Settings.Effects ? new System.Windows.Media.Effects.DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString("#59FF8D"), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.23 } : null;
+            ((UIElement)window.Content).Opacity = engine.Settings.Brightness;
+            RefreshMenus();
+            var glow = engine.Settings.Effects ? new System.Windows.Media.Effects.DropShadowEffect { Color = (Color)window.Resources["GlowColor"], BlurRadius = 22, ShadowDepth = 0, Opacity = 0.23 } : null;
             Find<TextBlock>("TimerText").Effect = glow;
             Find<TextBlock>("StopwatchText").Effect = glow;
+            Find<TextBlock>("AlarmClockText").Effect = glow;
+            if (!engine.Settings.Effects) {
+                Find<TextBlock>("GlitchText").Opacity = 0;
+                Find<TextBlock>("StopwatchGlitchText").Opacity = 0;
+            }
+        }
+        void WireLiveSettings() {
+            foreach (string name in new[] { "SoundCheck", "EffectsCheck", "WindowSizeCheck" }) {
+                var check = Find<CheckBox>(name);
+                check.Checked += delegate { ApplyLiveSettings(); };
+                check.Unchecked += delegate { ApplyLiveSettings(); };
+            }
+            foreach (string name in new[] { "BrightnessSlider", "DragSensitivitySlider" }) {
+                Find<Slider>(name).ValueChanged += delegate { ApplyLiveSettings(); };
+            }
+            Find<ComboBox>("StartupModeSelector").SelectionChanged += delegate { ApplyLiveSettings(); };
+            Find<CheckBox>("StartupCheck").Click += delegate { ApplyStartupSetting(); };
         }
         void OpenSettings() {
             FinishAlarmClockEdit(true, false); FinishTimerClockEdit(true, false); FinishPresetEdit(true, false); FinishLapEdit(true, false);
             loading = true;
             Find<TextBlock>("OverlayTitle").Text = "SYSTEM CONFIG";
             Find<StackPanel>("ConfigPanel").Visibility = Visibility.Visible;
-            Find<Button>("SaveButton").Visibility = Visibility.Visible;
             Find<CheckBox>("SoundCheck").IsChecked = engine.Settings.Sound; Find<CheckBox>("EffectsCheck").IsChecked = engine.Settings.Effects;
             Find<CheckBox>("WindowSizeCheck").IsChecked = engine.Settings.WindowSizeUnlocked;
             Find<ComboBox>("StartupModeSelector").SelectedValue = engine.Settings.StartupMode;
+            SelectThemeSwatch(engine.Settings.Theme);
             Find<Slider>("BrightnessSlider").Value = engine.Settings.Brightness;
             Find<Slider>("DragSensitivitySlider").Value = engine.Settings.DragSensitivity;
-            try { Find<CheckBox>("StartupCheck").IsChecked = DesktopIntegration.StartupEnabled(executable); }
-            catch { Find<CheckBox>("StartupCheck").IsChecked = false; }
-            Find<TextBlock>("ConfigError").Text = "";
+            startupError = null;
+            var startupCheck = Find<CheckBox>("StartupCheck");
+            startupCheck.IsEnabled = true;
+            try { startupEnabled = DesktopIntegration.StartupEnabled(executable); startupCheck.IsChecked = startupEnabled; }
+            catch { startupCheck.IsEnabled = false; startupError = "Could not read the Windows startup setting."; }
+            UpdateConfigError();
             Find<System.Windows.Controls.Border>("Overlay").Visibility = Visibility.Visible;
             Find<Grid>("MainContent").Visibility = Visibility.Hidden;
             loading = false;
+            settingsOpen = true;
         }
-        void SaveSettings() {
-            if (loading) return;
-            try { DesktopIntegration.SetStartup(executable, Find<CheckBox>("StartupCheck").IsChecked == true); engine.Settings.StartupConfigured = true; }
-            catch { Find<TextBlock>("ConfigError").Text = "Could not update Windows startup. Your config has not been saved."; return; }
+        void ApplyStartupSetting() {
+            if (loading || !settingsOpen) return;
+            var check = Find<CheckBox>("StartupCheck");
+            try {
+                setStartup(check.IsChecked == true);
+                startupEnabled = check.IsChecked == true;
+                engine.Settings.StartupConfigured = true;
+                startupError = null;
+                Save();
+            } catch {
+                check.IsChecked = startupEnabled;
+                startupError = "Could not update Windows startup. Try toggling it again.";
+                UpdateConfigError();
+            }
+        }
+        void ApplyLiveSettings() {
+            if (loading || !settingsOpen) return;
             engine.Settings.Sound = Find<CheckBox>("SoundCheck").IsChecked == true; engine.Settings.Effects = Find<CheckBox>("EffectsCheck").IsChecked == true;
             engine.Settings.Brightness = Find<Slider>("BrightnessSlider").Value;
+            if (engine.Settings.Theme != selectedTheme) {
+                engine.Settings.Theme = selectedTheme; ApplyTheme(); RenderLaps();
+            }
             engine.Settings.DragSensitivity = Find<Slider>("DragSensitivitySlider").Value;
-            engine.Settings.StartupMode = Find<ComboBox>("StartupModeSelector").SelectedValue as string ?? "timer";
+            var startupPage = Find<ComboBox>("StartupModeSelector").SelectedItem as ComboBoxItem;
+            engine.Settings.StartupMode = startupPage == null ? "timer" : startupPage.Tag as string ?? "timer";
             bool unlocked = Find<CheckBox>("WindowSizeCheck").IsChecked == true;
             if (engine.Settings.WindowSizeUnlocked != unlocked) {
                 engine.Settings.WindowSizeUnlocked = unlocked;
                 ApplyWindowSizing();
                 window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(DockWindow));
             }
-            ApplyDisplay(); Save(); CloseOverlay(); Render();
+            ApplyDisplay(); Save(); Render();
         }
         void ApplyWindowSizing() {
             bool unlocked = engine.Settings.WindowSizeUnlocked;
@@ -952,7 +1244,12 @@ namespace NullHour {
                 window.Width = width; window.Height = height;
             } finally { applyingWindowSizing = false; }
         }
-        void CloseOverlay() { Find<System.Windows.Controls.Border>("Overlay").Visibility = Visibility.Collapsed; Find<Grid>("MainContent").Visibility = Visibility.Visible; }
+        void CloseOverlay() { settingsOpen = false; Find<System.Windows.Controls.Border>("Overlay").Visibility = Visibility.Collapsed; Find<Grid>("MainContent").Visibility = Visibility.Visible; }
+        void UpdateConfigError() {
+            var error = Find<TextBlock>("ConfigError");
+            error.Text = (startupError ?? "") + (startupError != null && persistenceError != null ? "\n" : "") + (persistenceError ?? "");
+            error.Visibility = error.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
         TimerEngine ReadState() {
             string path = Path.Combine(directory, "state.json");
             if (!File.Exists(path)) { var fresh = new TimerEngine(); fresh.Normalize(); return fresh; }
@@ -976,6 +1273,7 @@ namespace NullHour {
                 persistenceError = null; windowSizeChanged = false;
             } catch { persistenceError = "Save failed / check disk access"; SetStatus(persistenceError); }
             savedAt = DateTime.UtcNow;
+            UpdateConfigError();
         }
     }
 }

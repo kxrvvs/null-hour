@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -29,6 +30,10 @@ namespace NullHour.Tests {
         }
         static object Call(object target, string name, params object[] args) {
             return target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, args);
+        }
+        static TimerEngine SavedState(string directory) {
+            using (var file = File.OpenRead(Path.Combine(directory, "state.json")))
+                return (TimerEngine)new DataContractJsonSerializer(typeof(TimerEngine)).ReadObject(file);
         }
         static Button Pencil(Grid row) { return row.Children.OfType<Button>().Single(button => Grid.GetColumn(button) == 1); }
         static Button DeleteButton(Grid row) { return row.Children.OfType<Button>().Single(button => Grid.GetColumn(button) == 5); }
@@ -65,8 +70,16 @@ namespace NullHour.Tests {
                     else if (work.Right < bounds.Right) pointer = new System.Drawing.Point(work.Right + (bounds.Right - work.Right) / 2, bounds.Top + bounds.Height / 2);
                     else pointer = new System.Drawing.Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
                     bool taskbarAvailable = (bool)Call(desktop, "IsTaskbarAtPoint", pointer);
-                    if (work != bounds) Check(taskbarAvailable, "The taskbar can be identified on " + monitor.DeviceName);
-                    Call(desktop, "CaptureRestoreMonitorAtPoint", pointer, !taskbarAvailable);
+                    // A reserved work area can belong to another desktop component, and
+                    // taskbars can be hidden or covered. Exercise docking on every screen.
+                    if (!taskbarAvailable)
+                        Console.WriteLine("Taskbar not visible at the sample point on " + monitor.DeviceName + "; testing docking directly.");
+                    SetField(desktop, "restoreMonitor", null);
+                    Call(desktop, "CaptureRestoreMonitorAtPoint", pointer, false);
+                    var monitorField = desktop.GetType().GetField("restoreMonitor", BindingFlags.Instance | BindingFlags.NonPublic);
+                    Check((string)monitorField.GetValue(desktop) == (taskbarAvailable ? monitor.DeviceName : null),
+                        "Only visible taskbars select a monitor during ordinary pointer capture");
+                    Call(desktop, "CaptureRestoreMonitorAtPoint", pointer, true);
                     Call(desktop, "DockWindow");
                     NativeRect actual;
                     Check(GetWindowRect(handle, out actual) && actual.Right == work.Right && actual.Bottom == work.Bottom,
@@ -75,6 +88,171 @@ namespace NullHour.Tests {
                 }
             } finally { window.Close(); }
         }
+        static void TestClockMouseRelease(string markup, string directory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory);
+            var engine = new TimerEngine();
+            engine.SetTimerClock(90);
+            SetField(desktop, "window", window);
+            SetField(desktop, "engine", engine);
+            var root = (FrameworkElement)window.Content;
+            window.Content = null;
+            root.Resources = window.Resources;
+            var parameters = new HwndSourceParameters("null:hour mouse regression") {
+                Width = 420, Height = 510, WindowStyle = unchecked((int)0x80000000)
+            };
+            using (var source = new HwndSource(parameters))
+            using (var tray = new System.Windows.Forms.NotifyIcon())
+            {
+                source.RootVisual = root;
+                SetField(desktop, "tray", tray);
+
+                foreach (bool alarm in new[] { false, true }) {
+                    engine.Mode = alarm ? "alarm" : "timer";
+                    Call(desktop, "UpdateModeView"); Call(desktop, "Render");
+                    root.Measure(new Size(420, 510)); root.Arrange(new Rect(0, 0, 420, 510)); root.UpdateLayout();
+                    var button = Named<Button>(window, alarm ? "AlarmClockButton" : "TimerClockButton");
+                    int initialSeconds = alarm ? engine.Settings.AlarmClockSeconds : (int)engine.Remaining;
+                    int clicks = 0;
+                    button.Click += delegate {
+                        clicks++;
+                        Call(desktop, alarm ? "BeginAlarmClockEdit" : "BeginTimerClockEdit");
+                    };
+                    Action<MouseButtonEventArgs> begin = delegate {
+                        Call(desktop, "StartClockDrag", button, alarm, 1, new Point(100, 100));
+                    };
+                    Call(desktop, "WireDragEvents", button, begin);
+                    foreach (int movement in new[] { 0, 2, 12 }) {
+                        Check(button.CaptureMouse() && button.IsMouseCaptured, "The hidden input test can capture the clock button");
+                        begin(null);
+                        typeof(ButtonBase).GetMethod("SetIsPressed", BindingFlags.Instance | BindingFlags.NonPublic)
+                            .Invoke(button, new object[] { true });
+                        Call(desktop, "UpdateClockDrag", new Point(100 + movement, 100));
+                        var release = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                            RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent
+                        };
+                        button.RaiseEvent(release);
+                        if (movement < 4) {
+                            Check(!release.Handled && button.IsMouseCaptured && button.IsPressed,
+                                "A click or small pointer movement preserves capture until ButtonBase handles release" +
+                                " (alarm=" + alarm + ", movement=" + movement + ", handled=" + release.Handled +
+                                ", captured=" + button.IsMouseCaptured + ", pressed=" + button.IsPressed + ", clicks=" + clicks + ")");
+                            typeof(ButtonBase).GetMethod("OnMouseLeftButtonUp", BindingFlags.Instance | BindingFlags.NonPublic)
+                                .Invoke(button, new object[] { release });
+                            Check(Editor(window, alarm).Visibility == Visibility.Visible,
+                                "The ordinary clock mouse click opens inline editing");
+                            int editedSeconds = initialSeconds + clicks * 60;
+                            TimeFields(window, alarm, (editedSeconds / 3600).ToString("00"),
+                                (editedSeconds / 60 % 60).ToString("00"), (editedSeconds % 60).ToString("00"));
+                            Call(desktop, alarm ? "FinishAlarmClockEdit" : "FinishTimerClockEdit", true, false);
+                            Check(alarm ? engine.Settings.AlarmClockSeconds == editedSeconds : engine.Remaining == editedSeconds,
+                                "Typing into the editor opened by a mouse click updates the selected clock");
+                        } else {
+                            Check(release.Handled && !button.IsMouseCaptured && !button.IsPressed,
+                                "A completed clock drag releases capture and suppresses Click");
+                        }
+                    }
+                    Check(clicks == 2, "Only ordinary mouse releases raise clock clicks");
+                    Check(alarm ? engine.Settings.AlarmClockSeconds == initialSeconds + 240 : engine.Remaining == initialSeconds + 240,
+                        "Dragging still adjusts the selected clock field");
+                }
+            }
+        }
+        static void CheckDragPath(Desktop desktop, Func<int> readValue, int initial, int unit, string name) {
+            Point[] positions = {
+                new Point(106, 100), new Point(106, 94), new Point(109, 97),
+                new Point(100, 88), new Point(94, 94), new Point(97, 103),
+                new Point(100, 100), new Point(103, 97)
+            };
+            int[] steps = { 1, 2, 2, 2, 0, -1, 0, 1 };
+            for (int i = 0; i < positions.Length; i++) {
+                Call(desktop, "UpdateClockDrag", positions[i]);
+                Check(readValue() == initial + steps[i] * unit,
+                    name + " responds continuously to diagonal movement and changes of direction at step " + i);
+            }
+            Call(desktop, "FinishClockDrag");
+        }
+        static void TestOmnidirectionalDragging(string markup, string directory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory);
+            var engine = new TimerEngine();
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            using (var tray = new System.Windows.Forms.NotifyIcon()) {
+                SetField(desktop, "tray", tray);
+                Call(desktop, "Wire"); Call(desktop, "Render");
+                var origin = new Point(100, 100);
+                var timer = Named<Button>(window, "TimerClockButton");
+                var alarm = Named<Button>(window, "AlarmClockButton");
+                var preset = Named<Button>(window, "Preset0Button");
+                int[] units = { 3600, 60, 1 };
+                for (int field = 0; field < units.Length; field++) {
+                    engine.SetTimerClock(3600);
+                    Call(desktop, "StartClockDrag", timer, false, field, origin);
+                    CheckDragPath(desktop, () => (int)engine.Remaining, 3600, units[field], "Timer field " + field);
+                }
+                Call(desktop, "SetAlarmInputMode", "clock");
+                for (int field = 0; field < 2; field++) {
+                    engine.Settings.AlarmClockSeconds = 9 * 3600;
+                    Call(desktop, "StartClockDrag", alarm, true, field, origin);
+                    CheckDragPath(desktop, () => engine.Settings.AlarmClockSeconds, 9 * 3600, units[field], "Time-of-day alarm field " + field);
+                }
+                Call(desktop, "SetAlarmInputMode", "delay");
+                for (int field = 0; field < 2; field++) {
+                    engine.Settings.AlarmDelaySeconds = 5 * 3600;
+                    Call(desktop, "StartClockDrag", alarm, true, field, origin);
+                    CheckDragPath(desktop, () => engine.Settings.AlarmDelaySeconds, 5 * 3600, units[field], "Relative alarm field " + field);
+                }
+                for (int slot = 0; slot < 4; slot++) {
+                    var target = Named<Button>(window, "Preset" + slot + "Button");
+                    int index = slot;
+                    Call(desktop, "StartPresetDrag", target, slot, origin);
+                    CheckDragPath(desktop, () => engine.Preset(index), engine.Preset(slot), 1, "Preset " + slot);
+                }
+                engine.SetTimerClock(90);
+                Call(desktop, "StartClockDrag", timer, false, 2, origin);
+                Call(desktop, "UpdateClockDrag", new Point(103, 97));
+                Check(engine.Remaining == 91, "Starting diagonally crosses the movement threshold and uses both axes");
+                Call(desktop, "UpdateClockDrag", new Point(100, 94));
+                Check(engine.Remaining == 91, "Turning from a diagonal to a straight direction at the same displacement does not jump");
+                Call(desktop, "UpdateClockDrag", new Point(106, 94));
+                Check(engine.Remaining == 92, "Horizontal movement contributes after a vertical movement");
+                Call(desktop, "FinishClockDrag");
+                Check(SavedState(directory).Remaining == 92, "The final drag value is saved on release");
+
+                Call(desktop, "StartPresetDrag", preset, 0, origin);
+                Call(desktop, "UpdateClockDrag", new Point(100, 94));
+                Call(desktop, "UpdateClockDrag", new Point(112, 94));
+                Call(desktop, "FinishClockDrag");
+                DoubleClick(preset);
+                Check(!engine.Running, "A rapid press after dragging a preset is not mistaken for double-click to start");
+                MouseDown(preset); DoubleClick(preset);
+                Check(engine.Running, "A deliberate double-click still starts the preset");
+                engine.ResetTimer();
+
+                Call(desktop, "SetAlarmInputMode", "clock");
+                engine.Settings.AlarmClockSeconds = 23 * 3600;
+                Call(desktop, "StartClockDrag", alarm, true, 0, origin);
+                Call(desktop, "UpdateClockDrag", new Point(106, 94));
+                Check(engine.Settings.AlarmClockSeconds == 3600, "Diagonal hour dragging still wraps midnight");
+                Call(desktop, "FinishClockDrag");
+                DoubleClick(alarm);
+                Check(!engine.AlarmArmed, "A rapid press after dragging an alarm is not mistaken for double-click to arm");
+                MouseDown(alarm); DoubleClick(alarm);
+                Check(engine.AlarmArmed, "A deliberate alarm double-click still arms the alarm");
+                engine.CancelAlarm();
+
+                engine.SetTimerClock(1);
+                Call(desktop, "StartClockDrag", timer, false, 2, origin);
+                Call(desktop, "UpdateClockDrag", new Point(40, 160));
+                Check(engine.Remaining == 0, "Diagonal dragging respects the Timer's lower bound");
+                Call(desktop, "UpdateClockDrag", origin);
+                Check(engine.Remaining == 1, "Returning to the origin restores the initial time after reaching a limit");
+                Call(desktop, "FinishClockDrag");
+                if (tray.Icon != null) tray.Icon.Dispose();
+            }
+        }
         static void TestInteractionsAndLayout(string markup, string directory, string renderDirectory) {
             Window window;
             using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
@@ -82,8 +260,8 @@ namespace NullHour.Tests {
             var engine = new TimerEngine();
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             using (var tray = new System.Windows.Forms.NotifyIcon())
-            using (var trayPlay = new System.Windows.Forms.ToolStripMenuItem()) {
-                SetField(desktop, "tray", tray); SetField(desktop, "trayPlay", trayPlay);
+            {
+                SetField(desktop, "tray", tray);
                 Call(desktop, "Wire"); Call(desktop, "Render");
                 var button = Named<Button>(window, "TimerClockButton");
                 Click(button); TimeFields(window, false, "00", "03", "20"); MouseDown(Field(window, false, "Minutes"));
@@ -159,6 +337,22 @@ namespace NullHour.Tests {
                 Click(Named<Button>(window, "PinButton"));
                 engine.Settings.DragSensitivity = 8; Call(desktop, "OpenSettings");
                 Check(Named<Slider>(window, "DragSensitivitySlider").Value == 8, "Configuration displays the saved drag sensitivity");
+                var settingsRoot = (FrameworkElement)window.Content;
+                var settingsSize = new Size(380, 510);
+                settingsRoot.Measure(settingsSize); settingsRoot.Arrange(new Rect(new Point(), settingsSize)); settingsRoot.UpdateLayout();
+                string[] settingsRows = { "StartupPageRow", "StartupCheck", "WindowSizeCheck", "SoundCheck", "EffectsCheck" };
+                double previousBottom = 0;
+                foreach (string rowName in settingsRows) {
+                    var row = Named<FrameworkElement>(window, rowName);
+                    var bounds = row.TransformToAncestor(settingsRoot).TransformBounds(new Rect(row.RenderSize));
+                    Check(Math.Abs(bounds.Height - 28) < 0.1 && (previousBottom == 0 || Math.Abs(bounds.Top - previousBottom - 6) < 0.1),
+                        "Settings rows share a consistent height and gap: " + rowName);
+                    previousBottom = bounds.Bottom;
+                }
+                if (renderDirectory != null) {
+                    Directory.CreateDirectory(renderDirectory);
+                    SavePreview(settingsRoot, settingsSize, Path.Combine(renderDirectory, "settings-380.png"));
+                }
                 Call(desktop, "CloseOverlay");
                 Call(desktop, "SetAlarmInputMode", "clock");
                 engine.Settings.AlarmClockSeconds = 9 * 3600;
@@ -259,8 +453,8 @@ namespace NullHour.Tests {
             var desktop = new Desktop(null, false, directory); var engine = new TimerEngine();
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             using (var tray = new System.Windows.Forms.NotifyIcon())
-            using (var trayPlay = new System.Windows.Forms.ToolStripMenuItem()) {
-                SetField(desktop, "tray", tray); SetField(desktop, "trayPlay", trayPlay);
+            {
+                SetField(desktop, "tray", tray);
                 Call(desktop, "Wire"); Call(desktop, "Render");
                 var button = Named<Button>(window, "AlarmClockButton"); var label = Named<TextBlock>(window, "AlarmClockText");
                 var error = Named<TextBlock>(window, "AlarmClockError");
@@ -296,7 +490,7 @@ namespace NullHour.Tests {
                 Check(engine.AlarmDeadline == deadline, "Repeating the start gesture leaves an armed alarm intact");
                 Click(Named<Button>(window, "CancelAlarmButton"));
                 DoubleClick(Named<Button>(window, "AlarmDelayModeButton"));
-                Check(engine.AlarmArmed && engine.AlarmKind == "delay" && engine.AlarmDuration == 6300, "Double-clicking IN A WHILE starts its duration draft");
+                Check(engine.AlarmArmed && engine.AlarmKind == "delay" && engine.AlarmDuration == 6300, "Double-clicking IN EXACTLY starts its duration draft");
                 Click(Named<Button>(window, "CancelAlarmButton"));
                 Call(desktop, "SetAlarmInputMode", "clock"); engine.Settings.AlarmClockSeconds = 34215; Call(desktop, "Render");
                 Click(button); KeyPress(Field(window, true, "Minutes"), Key.Enter);
@@ -306,6 +500,8 @@ namespace NullHour.Tests {
                 Field(window, true, "Minutes").RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, Field(window, true, "Minutes"), null) { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
                 Check(!engine.AlarmArmed && engine.Settings.AlarmClockSeconds == 0, "Leaving valid alarm fields saves without arming");
                 DoubleClick(button);
+                Check(!engine.AlarmArmed, "Double-clicking a zero alarm display leaves it idle");
+                engine.Settings.AlarmClockSeconds = 34200; Call(desktop, "Render"); DoubleClick(button);
                 Check(engine.AlarmArmed && engine.AlarmKind == "clock", "Double-clicking the alarm display starts the chosen alarm");
                 Click(Named<Button>(window, "CancelAlarmButton"));
                 Click(Named<Button>(window, "AlarmDelayModeButton"));
@@ -337,6 +533,15 @@ namespace NullHour.Tests {
                 Click(cancelOrReset);
                 Check(engine.Settings.AlarmClockSeconds == 0 && engine.Settings.AlarmDelaySeconds == 90 && label.Text == "00:00" && !engine.AlarmArmed,
                     "Reset clears the clock-time draft and preserves the separate delay draft");
+                var status = Named<TextBlock>(window, "AlarmStatusLabel");
+                Check(status.Text == "NO ALARM SET", "An idle alarm has no countdown status");
+                engine.SetAlarm(DateTime.UtcNow.AddMinutes(90), "delay", DateTime.UtcNow);
+                Call(desktop, "Render");
+                Check(status.Text == "ALARM IN 01:30", "An armed delay shows remaining hours and minutes");
+                engine.AlarmDeadline = DateTime.UtcNow.AddSeconds(30); Call(desktop, "Render");
+                Check(status.Text == "ALARM IN 00:01", "A partial remaining minute rounds up");
+                engine.AlarmKind = "clock"; engine.AlarmDeadline = DateTime.UtcNow.AddHours(25); Call(desktop, "Render");
+                Check(status.Text == "ALARM IN 25:00", "A time-of-day alarm also shows remaining time");
             }
         }
         static void TestLapDeletion(string markup, string directory, string renderDirectory) {
@@ -351,8 +556,8 @@ namespace NullHour.Tests {
             var timerDeadline = engine.Deadline; var alarmDeadline = engine.AlarmDeadline;
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             using (var tray = new System.Windows.Forms.NotifyIcon())
-            using (var trayPlay = new System.Windows.Forms.ToolStripMenuItem()) {
-                SetField(desktop, "tray", tray); SetField(desktop, "trayPlay", trayPlay);
+            {
+                SetField(desktop, "tray", tray);
                 Call(desktop, "Wire"); Call(desktop, "UpdateModeView"); Call(desktop, "RenderLaps");
                 var panel = Named<StackPanel>(window, "LapsPanel");
                 var first = engine.Laps[0]; var middle = engine.Laps[1];
@@ -390,6 +595,323 @@ namespace NullHour.Tests {
                 }
             }
         }
+        static void TestThemes(string markup, string directory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory); var engine = new TimerEngine();
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            Call(desktop, "Wire");
+            var swatches = Named<StackPanel>(window, "ThemeSwatches").Children.OfType<RadioButton>().ToArray();
+            var config = Named<StackPanel>(window, "ConfigPanel");
+            var startupRow = Named<StackPanel>(window, "StartupPageRow");
+            var footer = Named<StackPanel>(window, "SettingsFooter");
+            Check(config.Children[0] == startupRow && startupRow.Children[1] == Named<ComboBox>(window, "StartupModeSelector") &&
+                Named<ComboBox>(window, "StartupModeSelector").Margin.Left <= 10, "Startup page is the first setting, beside its label");
+            Check(footer.Children[0] == Named<StackPanel>(window, "ThemeSwatches") && Named<Button>(window, "SaveButton") == null,
+                "Color squares remain in the footer without a save button");
+            Check(Named<StackPanel>(window, "ThemeSwatches").HorizontalAlignment == HorizontalAlignment.Center &&
+                swatches.All(item => item.Margin.Left >= 5 && item.Margin.Left == item.Margin.Right), "Color squares are centered with even spacing");
+            Check(Named<Slider>(window, "BrightnessSlider").Value == 1,
+                "Phosphor intensity starts at full brightness");
+            Check(swatches.Length == ThemeCatalog.All.Length && swatches[0].IsChecked == true, "Settings offers every color as a swatch, with green selected by default");
+            for (int swatchIndex = 0; swatchIndex < swatches.Length; swatchIndex++) {
+                var theme = ThemeCatalog.All[swatchIndex];
+                var swatch = swatches[swatchIndex];
+                Check(((SolidColorBrush)swatch.Background).Color == (Color)ColorConverter.ConvertFromString(theme.Colors[0]) &&
+                    System.Windows.Automation.AutomationProperties.GetName(swatch) == theme.Name, "Swatch has the correct color and accessible name: " + theme.Name);
+                swatch.IsChecked = true;
+                Check(swatches.Count(item => item.IsChecked == true) == 1 && swatch.IsChecked == true,
+                    "Only the selected swatch is marked: " + theme.Name);
+                Check((string)desktop.GetType().GetField("selectedTheme", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(desktop) == theme.Id,
+                    "Swatch selection records the chosen theme: " + theme.Name);
+                engine.Settings.Theme = theme.Id; Call(desktop, "ApplyTheme"); Call(desktop, "ApplyDisplay");
+                for (int i = 0; i < ThemeCatalog.ResourceKeys.Length; i++) {
+                    string key = ThemeCatalog.ResourceKeys[i]; var expected = (Color)ColorConverter.ConvertFromString(theme.Colors[i]);
+                    var actual = key == "GlowColor" ? (Color)window.Resources[key] : ((SolidColorBrush)window.Resources[key]).Color;
+                    Check(actual == expected, "Theme resource matches " + theme.Name + " / " + key);
+                }
+                var accent = (Color)ColorConverter.ConvertFromString(theme.Colors[0]);
+                Check(((SolidColorBrush)window.Foreground).Color == accent &&
+                    ((SolidColorBrush)Named<Button>(window, "TimerClockButton").Foreground).Color == accent,
+                    "Window and clock styles follow the selected theme: " + theme.Name);
+                Check(((SolidColorBrush)Named<Button>(window, "AlarmClockModeButton").BorderBrush).Color == accent,
+                    "Alarm selection follows the selected theme: " + theme.Name);
+                var glow = (System.Windows.Media.Effects.DropShadowEffect)Named<TextBlock>(window, "AlarmClockText").Effect;
+                Check(glow.Color == (Color)window.Resources["GlowColor"], "Alarm glow follows the selected theme: " + theme.Name);
+            }
+            Call(desktop, "SelectThemeSwatch", ThemeCatalog.DefaultId);
+            Check(swatches[0].IsChecked == true, "Reopening settings restores the saved selection");
+        }
+        static void TestLiveSettings(string markup, string directory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory); var engine = new TimerEngine();
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            int startupWrites = 0;
+            SetField(desktop, "setStartup", new Action<bool>(delegate(bool enabled) { startupWrites++; }));
+            var now = DateTime.UtcNow;
+            engine.SetTimerClock(300); engine.Toggle(now);
+            engine.ToggleStopwatch(now.AddSeconds(-5)); engine.AddLap(now);
+            engine.SetAlarm(now.AddMinutes(30), "delay", now);
+            var timerDeadline = engine.Deadline; var alarmDeadline = engine.AlarmDeadline;
+            using (var tray = new System.Windows.Forms.NotifyIcon())
+            {
+                SetField(desktop, "tray", tray);
+                Call(desktop, "Wire"); Call(desktop, "Render"); Call(desktop, "Save");
+                string beforeOpen = File.ReadAllText(Path.Combine(directory, "state.json"));
+                Call(desktop, "OpenSettings");
+                Check(File.ReadAllText(Path.Combine(directory, "state.json")) == beforeOpen && startupWrites == 0,
+                    "Opening settings does not rewrite defaults or Windows startup");
+                var overlay = Named<Border>(window, "Overlay");
+                var root = (UIElement)window.Content;
+                var swatches = Named<StackPanel>(window, "ThemeSwatches").Children.OfType<RadioButton>().ToArray();
+                foreach (var theme in ThemeCatalog.All.Skip(1).Concat(ThemeCatalog.All.Take(1))) {
+                    swatches.Single(item => (string)item.Tag == theme.Id).IsChecked = true;
+                    Check(engine.Settings.Theme == theme.Id && SavedState(directory).Settings.Theme == theme.Id &&
+                        ((SolidColorBrush)window.Foreground).Color == (Color)ColorConverter.ConvertFromString(theme.Colors[0]) &&
+                        overlay.Visibility == Visibility.Visible,
+                        "Selecting a color applies and saves it without leaving settings: " + theme.Name);
+                }
+                foreach (double intensity in new[] { 0.45, 0.8, 1.0 }) {
+                    Named<Slider>(window, "BrightnessSlider").Value = intensity;
+                    Check(root.Opacity == intensity && engine.Settings.Brightness == intensity &&
+                        SavedState(directory).Settings.Brightness == intensity && overlay.Visibility == Visibility.Visible,
+                        "Moving the intensity slider changes and saves the display immediately");
+                }
+                Named<CheckBox>(window, "SoundCheck").IsChecked = false;
+                Check(!engine.Settings.Sound && !SavedState(directory).Settings.Sound, "Sound toggles save immediately");
+                Named<CheckBox>(window, "EffectsCheck").IsChecked = false;
+                Check(!SavedState(directory).Settings.Effects && Named<TextBlock>(window, "TimerText").Effect == null &&
+                    Named<TextBlock>(window, "StopwatchText").Effect == null && Named<TextBlock>(window, "AlarmClockText").Effect == null,
+                    "Disabling effects removes glow from every clock immediately");
+                Named<CheckBox>(window, "EffectsCheck").IsChecked = true;
+                Check(SavedState(directory).Settings.Effects && Named<TextBlock>(window, "AlarmClockText").Effect != null,
+                    "Enabling effects restores glow immediately");
+                Named<Slider>(window, "DragSensitivitySlider").Value = 9;
+                Named<ComboBox>(window, "StartupModeSelector").SelectedValue = "alarm";
+                Check(SavedState(directory).Settings.DragSensitivity == 9 && SavedState(directory).Settings.StartupMode == "alarm",
+                    "Sensitivity and startup page save as they change");
+                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = true;
+                Check(window.ResizeMode == ResizeMode.CanResizeWithGrip && SavedState(directory).Settings.WindowSizeUnlocked,
+                    "Unlocking window size applies and saves immediately");
+                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = false;
+                Check(window.ResizeMode == ResizeMode.NoResize && !SavedState(directory).Settings.WindowSizeUnlocked,
+                    "Locking window size applies and saves immediately");
+                Check(startupWrites == 0, "Unrelated settings never write Windows startup registration");
+                var startupCheck = Named<CheckBox>(window, "StartupCheck");
+                bool previousStartup = startupCheck.IsChecked == true;
+                startupCheck.IsChecked = !previousStartup;
+                startupCheck.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(startupWrites == 1 && SavedState(directory).Settings.StartupConfigured,
+                    "Windows startup applies immediately when its checkbox is clicked");
+                SetField(desktop, "setStartup", new Action<bool>(delegate(bool enabled) { throw new IOException("Simulated startup failure"); }));
+                startupCheck.IsChecked = previousStartup;
+                startupCheck.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(startupCheck.IsChecked == !previousStartup && Named<TextBlock>(window, "ConfigError").Visibility == Visibility.Visible,
+                    "A failed startup change restores the checkbox and shows an error");
+                Named<Slider>(window, "BrightnessSlider").Value = 0.6;
+                Check(SavedState(directory).Settings.Brightness == 0.6,
+                    "A Windows startup failure does not block saving unrelated settings");
+                Call(desktop, "CloseOverlay"); Call(desktop, "OpenSettings");
+                Check(Named<Slider>(window, "BrightnessSlider").Value == 0.6 &&
+                    (string)Named<ComboBox>(window, "StartupModeSelector").SelectedValue == "alarm" && !Named<CheckBox>(window, "SoundCheck").IsChecked.Value,
+                    "Closing and reopening settings preserves all applied changes");
+                Check(engine.Running && engine.Deadline == timerDeadline && engine.StopwatchRunning && engine.Laps.Count == 1 &&
+                    engine.AlarmArmed && engine.AlarmDeadline == alarmDeadline,
+                    "Live settings preserve independent clocks and laps");
+                var blocked = Path.Combine(directory, "blocked-state");
+                File.WriteAllText(blocked, "This file blocks creating a data folder");
+                try {
+                    SetField(desktop, "directory", blocked);
+                    Named<Slider>(window, "BrightnessSlider").Value = 0.75;
+                    Check(root.Opacity == 0.75 && Named<TextBlock>(window, "ConfigError").Visibility == Visibility.Visible &&
+                        Named<TextBlock>(window, "ConfigError").Text.Contains("Save failed"), "Failed saves keep the live preview and report the failure");
+                } finally { SetField(desktop, "directory", directory); File.Delete(blocked); }
+                Named<Slider>(window, "BrightnessSlider").Value = 0.85;
+                Check(SavedState(directory).Settings.Brightness == 0.85 && !Named<TextBlock>(window, "ConfigError").Text.Contains("Save failed"),
+                    "The next successful change saves settings and clears the save error");
+                if (tray.Icon != null) tray.Icon.Dispose();
+            }
+        }
+        static void TestTaskbarMenu(string markup, string directory, string renderDirectory) {
+            foreach (string name in new[] { "NullHour", "NullHour - 1 running window", "null:hour", "NullHour - 2 janelas" })
+                Check(TaskbarMenuInput.MatchesLabel(name), "The taskbar identity accepts the app and localized window counts");
+            foreach (string name in new[] { "", "NullHour Notes", "NullHour - notes", "Another NullHour", "Explorer", "Notepad - null:hour" })
+                Check(!TaskbarMenuInput.MatchesLabel(name), "Other application labels are not captured");
+            var target = new TaskbarMenuInput.ButtonTarget { Taskbar = new IntPtr(123), Bounds = new System.Drawing.Rectangle(-100, 1000, 45, 40) };
+            var point = new System.Drawing.Point(-80, 1020);
+            Check(TaskbarMenuInput.TargetAt(new[] { target }, point, target.Taskbar, 100, false) == target,
+                "Right-click targeting supports secondary monitors with negative coordinates");
+            Check(TaskbarMenuInput.TargetAt(new[] { target }, point, target.Taskbar, 100, true) == null,
+                "Shift plus right-click keeps the Windows taskbar menu");
+            Check(TaskbarMenuInput.TargetAt(new[] { target }, point, new IntPtr(999), 100, false) == null,
+                "A different window over the same coordinates is never captured");
+            Check(TaskbarMenuInput.TargetAt(new[] { target }, new System.Drawing.Point(-30, 1020), target.Taskbar, 100, false) == null &&
+                TaskbarMenuInput.TargetAt(new[] { target }, point, target.Taskbar, 2000, false) == null,
+                "Other icons and expired button geometry pass through normally");
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory); var engine = new TimerEngine(); engine.SetTimerClock(300);
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            using (var tray = new System.Windows.Forms.NotifyIcon())
+            using (var menu = (System.Windows.Forms.ContextMenuStrip)Call(desktop, "CreateTaskbarMenu")) {
+                SetField(desktop, "tray", tray); SetField(desktop, "taskbarMenu", menu);
+                Call(desktop, "Wire"); Call(desktop, "Render"); Call(desktop, "OpenSettings");
+                menu.Size = menu.GetPreferredSize(System.Drawing.Size.Empty);
+                foreach (var theme in ThemeCatalog.All) {
+                    Named<StackPanel>(window, "ThemeSwatches").Children.OfType<RadioButton>().Single(item => (string)item.Tag == theme.Id).IsChecked = true;
+                    Check(menu.ForeColor.ToArgb() == System.Drawing.ColorTranslator.FromHtml(theme.Colors[0]).ToArgb(),
+                        "Taskbar menu colors follow live theme selection: " + theme.Name);
+                    using (var image = new System.Drawing.Bitmap(menu.Width, menu.Height)) {
+                        menu.DrawToBitmap(image, new System.Drawing.Rectangle(System.Drawing.Point.Empty, menu.Size));
+                        Check(image.GetPixel(0, 0).ToArgb() == System.Drawing.ColorTranslator.FromHtml(theme.Colors[3]).ToArgb(),
+                            "The custom taskbar menu draws the selected theme");
+                        if (renderDirectory != null) {
+                            Directory.CreateDirectory(renderDirectory);
+                            image.Save(Path.Combine(renderDirectory, "taskbar-menu-" + theme.Id + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                }
+                Named<Slider>(window, "BrightnessSlider").Value = 0.5;
+                var full = System.Drawing.ColorTranslator.FromHtml(ThemeCatalog.All[ThemeCatalog.All.Length - 1].Colors[0]);
+                Check(menu.ForeColor.R == (int)Math.Round(full.R * 0.5) && menu.ForeColor.G == (int)Math.Round(full.G * 0.5),
+                    "Taskbar menu intensity follows the live slider");
+                menu.Items["Play"].PerformClick(); Check(engine.Running, "The taskbar menu starts the Timer");
+                menu.Items["Reset"].PerformClick(); Check(!engine.Running && engine.Remaining == 300, "The taskbar menu resets the Timer");
+                engine.Mode = "alarm"; Call(desktop, "RefreshTaskbarMenu");
+                Check(!menu.Items["Play"].Enabled, "The taskbar menu disables playback for Alarm mode");
+                engine.Mode = "stopwatch"; Call(desktop, "RefreshTaskbarMenu");
+                menu.Items["Play"].PerformClick(); Check(engine.StopwatchRunning, "The taskbar menu starts the Stopwatch independently");
+                if (tray.Icon != null) tray.Icon.Dispose();
+            }
+        }
+        static void TestTrayMenu(string markup, string directory, string renderDirectory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory); var engine = new TimerEngine();
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            using (var tray = new System.Windows.Forms.NotifyIcon())
+            using (var taskMenu = (System.Windows.Forms.ContextMenuStrip)Call(desktop, "CreateTaskbarMenu"))
+            using (var menu = (System.Windows.Forms.ContextMenuStrip)Call(desktop, "CreateTrayMenu")) {
+                SetField(desktop, "tray", tray); SetField(desktop, "taskbarMenu", taskMenu); tray.ContextMenuStrip = menu;
+                Call(desktop, "Wire"); Call(desktop, "Render"); Call(desktop, "OpenSettings");
+                string[] expected = { "Open null:hour", "Start / resume", "Reset Timer", "---", "Timer", "Stopwatch", "Alarm", "---", "Lock on top", "Settings", "Reload null:hour", "---", "Quit" };
+                var actual = menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(item => item is System.Windows.Forms.ToolStripSeparator ? "---" : item.Text).ToArray();
+                Check(actual.SequenceEqual(expected), "The tray menu has exactly the requested commands and separators");
+                Check(actual.SequenceEqual(taskMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(item => item is System.Windows.Forms.ToolStripSeparator ? "---" : item.Text)),
+                    "Tray and taskbar menus share the same commands and order");
+                foreach (var theme in ThemeCatalog.All) {
+                    Named<StackPanel>(window, "ThemeSwatches").Children.OfType<RadioButton>().Single(item => (string)item.Tag == theme.Id).IsChecked = true;
+                    Check(menu.ForeColor.ToArgb() == System.Drawing.ColorTranslator.FromHtml(theme.Colors[0]).ToArgb() && menu.ForeColor == taskMenu.ForeColor,
+                        "Tray and taskbar menus share live palette changes: " + theme.Name);
+                }
+                Named<Slider>(window, "BrightnessSlider").Value = 0.6;
+                Check(menu.ForeColor == taskMenu.ForeColor && menu.ForeColor.R < 255, "Both menus follow the live intensity setting");
+                foreach (var current in new[] { taskMenu, menu }) {
+                    bool before = engine.Settings.StayOnTop;
+                    current.Items["Lock"].PerformClick();
+                    Check(engine.Settings.StayOnTop == !before && window.Topmost == !before &&
+                        ((System.Windows.Forms.ToolStripMenuItem)taskMenu.Items["Lock"]).Checked == !before &&
+                        ((System.Windows.Forms.ToolStripMenuItem)menu.Items["Lock"]).Checked == !before && SavedState(directory).Settings.StayOnTop == !before,
+                        "Toggling Lock updates both menus and saves its new state");
+                    Check(current.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Where(item => item.Name != "Lock").All(item => !item.Checked),
+                        "Only Lock can show a checkmark in either menu");
+                    typeof(System.Windows.Forms.ToolStrip).GetMethod("OnItemClicked", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(current, new object[] { new System.Windows.Forms.ToolStripItemClickedEventArgs(current.Items["Lock"]) });
+                    var closing = new System.Windows.Forms.ToolStripDropDownClosingEventArgs(System.Windows.Forms.ToolStripDropDownCloseReason.ItemClicked);
+                    typeof(System.Windows.Forms.ToolStripDropDown).GetMethod("OnClosing", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(current, new object[] { closing });
+                    Check(closing.Cancel, "Lock clicks keep either menu open");
+                    var repeated = new System.Windows.Forms.ToolStripDropDownClosingEventArgs(System.Windows.Forms.ToolStripDropDownCloseReason.ItemClicked);
+                    typeof(System.Windows.Forms.ToolStripDropDown).GetMethod("OnClosing", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(current, new object[] { repeated });
+                    Check(repeated.Cancel, "Repeated dismissal requests from a Lock click still keep the menu open");
+                    var outside = new System.Windows.Forms.ToolStripDropDownClosingEventArgs(System.Windows.Forms.ToolStripDropDownCloseReason.AppClicked);
+                    typeof(System.Windows.Forms.ToolStripDropDown).GetMethod("OnClosing", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(current, new object[] { outside });
+                    Check(!outside.Cancel, "Clicking outside still closes either menu normally");
+                }
+                if (renderDirectory != null) {
+                    menu.Size = menu.GetPreferredSize(System.Drawing.Size.Empty);
+                    using (var image = new System.Drawing.Bitmap(menu.Width, menu.Height)) {
+                        menu.DrawToBitmap(image, new System.Drawing.Rectangle(System.Drawing.Point.Empty, menu.Size));
+                        Directory.CreateDirectory(renderDirectory);
+                        image.Save(Path.Combine(renderDirectory, "tray-menu.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                var now = new DateTime(DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+                engine.SetTimerClock(300); engine.Toggle(now); engine.ToggleStopwatch(now.AddSeconds(-5)); engine.AddLap(now);
+                engine.SetAlarm(now.AddMinutes(20), "delay", now);
+                var timerDeadline = engine.Deadline; var alarmDeadline = engine.AlarmDeadline;
+                int launches = 0;
+                TimerEngine savedAtLaunch = null; string launchArguments = null;
+                SetField(desktop, "launchReplacement", new Action<string>(delegate(string arguments) {
+                    launches++;
+                    savedAtLaunch = SavedState(directory); launchArguments = arguments;
+                }));
+                menu.Items["Reload"].PerformClick();
+                Check(savedAtLaunch != null && launchArguments == "--startup" && savedAtLaunch.Running && savedAtLaunch.Deadline == timerDeadline && savedAtLaunch.StopwatchRunning &&
+                    savedAtLaunch.Laps.Count == 1 && savedAtLaunch.AlarmArmed && savedAtLaunch.AlarmDeadline == alarmDeadline,
+                    "Reload saves all active sessions before starting the replacement");
+                Check(launches == 1 && !menu.Items["Reload"].Enabled, "Reload launches one replacement and prevents repeated requests");
+                Call(desktop, "Reload"); Check(launches == 1, "A second reload is ignored during the handoff");
+                SetField(desktop, "reloading", false);
+                SetField(desktop, "launchReplacement", new Action<string>(delegate(string arguments) { throw new IOException("Simulated launch failure"); }));
+                Call(desktop, "Reload");
+                Check(menu.Items["Reload"].Enabled && engine.Running && engine.Deadline == timerDeadline && engine.AlarmArmed,
+                    "A failed reload leaves the current instance and sessions running");
+                engine.ResetTimer(); Call(desktop, "CloseOverlay"); Call(desktop, "Render");
+                Click(Named<Button>(window, "TimerClockButton")); TimeFields(window, false, "00", "07", "30");
+                savedAtLaunch = null;
+                SetField(desktop, "launchReplacement", new Action<string>(delegate(string arguments) {
+                    savedAtLaunch = SavedState(directory);
+                }));
+                Call(desktop, "Reload");
+                Check(savedAtLaunch != null && savedAtLaunch.Duration == 450, "Reload commits a valid inline edit before starting the replacement");
+                if (tray.Icon != null) tray.Icon.Dispose();
+            }
+        }
+        static void TestSettingsAndIdleClocks(string markup, string directory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory); var engine = new TimerEngine();
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            using (var tray = new System.Windows.Forms.NotifyIcon()) {
+                SetField(desktop, "tray", tray); Call(desktop, "Wire"); Call(desktop, "Render");
+                var cog = Named<Button>(window, "SettingsButton"); var overlay = Named<Border>(window, "Overlay");
+                Click(cog); Check(overlay.Visibility == Visibility.Visible, "The cog opens settings");
+                Click(cog); Check(overlay.Visibility == Visibility.Collapsed, "The cog closes settings when already open");
+                Check(!Named<Button>(window, "TimerResetButton").IsEnabled, "Reset is disabled when the Timer is zero");
+                engine.SetTimerClock(90); Call(desktop, "Render");
+                Check(Named<Button>(window, "TimerResetButton").IsEnabled, "A nonzero Timer enables Reset");
+                engine.SetTimerClock(0); Call(desktop, "Render");
+                var root = (FrameworkElement)window.Content; var size = new Size(380, 510);
+                root.Measure(size); root.Arrange(new Rect(new Point(), size)); root.UpdateLayout();
+                var clock = Named<Button>(window, "TimerClockButton");
+                double displayLeft = clock.TransformToAncestor(root).Transform(new Point()).X;
+                double displayWidth = clock.ActualWidth;
+                Click(clock); root.Measure(size); root.Arrange(new Rect(new Point(), size)); root.UpdateLayout();
+                var editor = Editor(window, false);
+                Check(Math.Abs(editor.ActualWidth - displayWidth) < 1 &&
+                    Math.Abs(editor.TransformToAncestor(root).Transform(new Point()).X - displayLeft) < 1,
+                    "Opening the Timer editor preserves its width and horizontal position");
+                Check(Field(window, false, "Seconds").FontSize < Field(window, false, "Minutes").FontSize &&
+                    Field(window, false, "Seconds").TransformToAncestor(root).Transform(new Point()).X > Field(window, false, "Minutes").TransformToAncestor(root).Transform(new Point()).X,
+                    "Seconds are smaller and placed to the right of hours and minutes");
+                Call(desktop, "FinishTimerClockEdit", false, false);
+                Call(desktop, "SetAlarmInputMode", "clock"); engine.Settings.AlarmClockSeconds = 0; Call(desktop, "Render");
+                DoubleClick(Named<Button>(window, "AlarmClockButton"));
+                Check(!engine.AlarmArmed, "Double-clicking a zero time-of-day alarm does not start a next-day countdown");
+                DoubleClick(Named<Button>(window, "AlarmClockModeButton"));
+                Check(!engine.AlarmArmed, "Double-clicking At a time also ignores a zero alarm draft");
+                engine.Settings.AlarmClockSeconds = 15; Call(desktop, "Render"); DoubleClick(Named<Button>(window, "AlarmClockButton"));
+                Check(!engine.AlarmArmed, "Legacy hidden seconds cannot quick-start a clock displayed as 00:00");
+                Call(desktop, "SetAlarmInputMode", "delay"); engine.Settings.AlarmDelaySeconds = 0; Call(desktop, "Render");
+                DoubleClick(Named<Button>(window, "AlarmClockButton"));
+                Check(!engine.AlarmArmed, "Double-clicking a zero relative alarm remains idle");
+                engine.Settings.AlarmDelaySeconds = 60; Call(desktop, "Render");
+                DoubleClick(Named<Button>(window, "AlarmClockButton"));
+                Check(engine.AlarmArmed, "Double-clicking a nonzero alarm still starts it");
+                if (tray.Icon != null) tray.Icon.Dispose();
+            }
+        }
         static void TestModeSummaries(string markup, string directory) {
             Window window;
             using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
@@ -398,8 +920,8 @@ namespace NullHour.Tests {
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             window.TaskbarItemInfo = new TaskbarItemInfo();
             using (var tray = new System.Windows.Forms.NotifyIcon())
-            using (var trayPlay = new System.Windows.Forms.ToolStripMenuItem()) {
-                SetField(desktop, "tray", tray); SetField(desktop, "trayPlay", trayPlay);
+            {
+                SetField(desktop, "tray", tray);
                 Call(desktop, "Wire"); Call(desktop, "UpdateModeView"); Call(desktop, "Render");
                 var selector = Named<ComboBox>(window, "ModeSelector"); selector.ApplyTemplate();
                 string[] modes = { "TIMER", "STOPWATCH", "ALARM" };
@@ -413,7 +935,8 @@ namespace NullHour.Tests {
                 string[] clocks = { "TimerText", "StopwatchText", "AlarmClockText" };
                 for (int i = 0; i < 3; i++) {
                     selector.SelectedIndex = i;
-                    Check((string)selector.SelectionBoxItem == modes[i] + "://" + Named<TextBlock>(window, clocks[i]).Text,
+                    string clockValue = i == 0 ? TimerEngine.FormatTimerClock((int)Math.Ceiling(engine.Remaining)) : Named<TextBlock>(window, clocks[i]).Text;
+                    Check((string)selector.SelectionBoxItem == modes[i] + "://" + clockValue,
                         "Mode titles match their main clocks, including saved values");
                     Check(selector.Items.Cast<ComboBoxItem>().Count(item => item.Visibility == Visibility.Visible) == 2,
                         "The dropdown still offers exactly two other modes");
@@ -425,7 +948,7 @@ namespace NullHour.Tests {
                     engine.AlarmArmed = (mask & 4) != 0; engine.AlarmDeadline = now.AddMinutes(10); engine.AlarmDuration = 600;
                     Call(desktop, "Render");
                     var activeClocks = new System.Collections.Generic.List<string>();
-                    if (engine.Running) activeClocks.Add("TIMER " + Named<TextBlock>(window, "TimerText").Text);
+                    if (engine.Running) activeClocks.Add("TIMER " + TimerEngine.FormatTimerClock((int)Math.Ceiling(engine.Remaining)));
                     if (engine.StopwatchRunning) activeClocks.Add("STOPWATCH " + Named<TextBlock>(window, "StopwatchText").Text);
                     if (engine.AlarmArmed) activeClocks.Add("ALARM " + Named<TextBlock>(window, "AlarmClockText").Text);
                     string expected = activeClocks.Count == 0 ? "null:hour" : string.Join(" / ", activeClocks);
@@ -481,8 +1004,8 @@ namespace NullHour.Tests {
             var desktop = new Desktop(null, false, directory); var engine = new TimerEngine();
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             using (var tray = new System.Windows.Forms.NotifyIcon())
-            using (var trayPlay = new System.Windows.Forms.ToolStripMenuItem()) {
-                SetField(desktop, "tray", tray); SetField(desktop, "trayPlay", trayPlay); Call(desktop, "Wire"); Call(desktop, "Render");
+            {
+                SetField(desktop, "tray", tray); Call(desktop, "Wire"); Call(desktop, "Render");
                 var button = Named<Button>(window, "TimerClockButton");
                 Click(button); TimeFields(window, false, "01", "02", "03"); Call(desktop, "Render");
                 KeyPress(Field(window, false, "Hours"), Key.Tab);
@@ -493,7 +1016,8 @@ namespace NullHour.Tests {
                 KeyPress(Field(window, false, "Hours"), Key.Enter);
                 Check(Editor(window, false).Visibility == Visibility.Visible, "Enter from timer hours advances to minutes");
                 KeyPress(Field(window, false, "Minutes"), Key.Enter);
-                Check(engine.Duration == 3723 && Named<TextBlock>(window, "TimerText").Text == "01:02:03", "Separate timer fields preserve hours, minutes, and seconds");
+                Check(engine.Duration == 3723 && Named<TextBlock>(window, "TimerText").Text == "01:02" &&
+                    Named<TextBlock>(window, "TimerSecondsText").Text == ":03", "Separate timer fields preserve hours, minutes, and seconds");
                 Click(button); TimeFields(window, false, "03", "01", "00"); KeyPress(Field(window, false, "Minutes"), Key.Enter);
                 Check(Editor(window, false).Visibility == Visibility.Visible && engine.Duration == 3723, "Invalid timer fields leave its countdown unchanged");
                 KeyPress(Field(window, false, "Hours"), Key.Escape);
@@ -529,8 +1053,8 @@ namespace NullHour.Tests {
             engine.SelectPreset(1);
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             using (var tray = new System.Windows.Forms.NotifyIcon())
-            using (var trayPlay = new System.Windows.Forms.ToolStripMenuItem()) {
-                SetField(desktop, "tray", tray); SetField(desktop, "trayPlay", trayPlay);
+            {
+                SetField(desktop, "tray", tray);
                 Call(desktop, "Wire"); Call(desktop, "UpdatePresetControls");
                 for (int i = 0; i < 4; i++) {
                     var frame = Named<Border>(window, "Preset" + i + "Frame");
@@ -648,10 +1172,17 @@ namespace NullHour.Tests {
                 Check(panel.Children.Count == 0 && engine.Laps.Count == 0, "Reset clears laps and stale editors");
                 TestPresets(args[0], directory);
                 TestWindowSizing(args[0], directory);
+                TestThemes(args[0], directory);
+                TestLiveSettings(args[0], directory);
+                TestTaskbarMenu(args[0], directory, args.Length > 1 ? args[1] : null);
+                TestTrayMenu(args[0], directory, args.Length > 1 ? args[1] : null);
+                TestSettingsAndIdleClocks(args[0], directory);
                 TestLapDeletion(args[0], directory, args.Length > 1 ? args[1] : null);
                 TestModeSummaries(args[0], directory);
                 TestTimerClock(args[0], directory);
                 TestAlarmClock(args[0], directory);
+                TestClockMouseRelease(args[0], directory);
+                TestOmnidirectionalDragging(args[0], directory);
                 TestInteractionsAndLayout(args[0], directory, args.Length > 1 ? args[1] : null);
                 TestMonitorDocking(args[0], directory);
                 Console.WriteLine("Passed " + checks + " inline clock, alarm, lap, and preset editor checks.");

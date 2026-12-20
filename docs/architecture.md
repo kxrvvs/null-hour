@@ -8,13 +8,17 @@ null:hour is a single Windows desktop process written in C# using .NET Framework
 | --- | --- |
 | [`Program.cs`](../Program.cs) | Entry point, `Desktop` controller, window and tray lifecycle, event handlers, inline editors, rendering, notifications, settings and file persistence. |
 | [`TimerEngine.cs`](../TimerEngine.cs) | `TimerEngine`, `Settings` and `Lap` data contracts. Timing, transitions, validation, parsing, formatting, saved-state migration and startup-page priority. |
+| [`ThemeCatalog.cs`](../ThemeCatalog.cs) | Named color palettes and the default theme identifier. |
 | [`MainWindow.xaml`](../MainWindow.xaml) | The WPF window, reusable templates, mode selection, three page layouts, shared bottom controls and settings overlay. |
 | [`DesktopIntegration.cs`](../DesktopIntegration.cs) | Application identity, local data paths, Windows startup registration, legacy migration and monitor coordinate calculations. |
+| [`TaskbarMenuInput.cs`](../TaskbarMenuInput.cs) | Identifies the app's taskbar buttons through accessibility and routes their right-clicks to the custom menu. |
 | [`InstanceCoordinator.cs`](../InstanceCoordinator.cs) | Named mutexes and events for replacing a running instance safely. |
 | [`app.manifest`](../app.manifest) | Execution privilege, Windows compatibility and DPI-awareness settings. |
 | [`assets/null-hour.ico`](../assets/null-hour.ico) | Embedded application icon. |
 | [`tools/generate_icon.py`](../tools/generate_icon.py) | Original pixel icon generator using the Python standard library. |
 | [`build.ps1`](../build.ps1), [`Start NullHour.cmd`](../Start%20NullHour.cmd) | Compile the executable and optionally build before launching. |
+| [`build-installer.ps1`](../build-installer.ps1), [`installer/NullHour.iss`](../installer/NullHour.iss) | Package the versioned executable as a per-user Windows installer and portable download. |
+| [`VERSION`](../VERSION), [`.github/workflows/build.yml`](../.github/workflows/build.yml) | Release version and automated Windows build, tests and draft releases. |
 | [`test.ps1`](../test.ps1), [`tests/`](../tests/) | Compile and run timing, persistence, instance handoff and WPF interaction tests. |
 
 ## Application lifecycle
@@ -39,6 +43,12 @@ flowchart TD
 `Program.Main` uses a single-threaded apartment (`[STAThread]`). It takes ownership of the instance mutex, migrates local state if needed, removes recognized retired build files in the executable directory when possible, and launches `Desktop.Run`. The controller reads the persisted engine, resolves its preferred mode, creates a WPF `Application`, loads the embedded window via `XamlReader.Load`, wires events and registers the tray icon. `--startup` sets the initial window state to minimized and disables activation on show.
 
 The WPF application uses `ShutdownMode.OnExplicitShutdown`. Hiding or minimizing the window does not end the dispatcher. User actions are handled on the dispatcher thread, and the engine is updated and rendered on that same thread. A 200 ms `DispatcherTimer` checks interprocess commands, evaluates the Timer and Alarm deadlines, updates the displays, saves approximately every 10 seconds, and runs the optional visual effect. User actions that change clock data and settings also save directly.
+
+`TaskbarMenuInput` runs a low-level mouse hook on a dedicated message-loop thread and discovers taskbar button geometry on a separate worker. The classic taskbar uses Microsoft Active Accessibility. The newer taskbar has a UI Automation fallback. Only exact app labels or app labels followed by a window-count suffix qualify. The input callback checks the button's bounds, taskbar root, cache age and Shift state before capturing a right-click. Discovery verifies the target again before posting the menu request to WPF. A changed target replays the original click when the pointer is still in place. Other input passes through. Shift bypasses the replacement for access to the Windows menu. The hook is removed when the app exits.
+
+The taskbar and notification-area menus use the same menu factory, `TaskbarMenuRenderer`, current color resources and live phosphor intensity. Both provide the same actions, mode shortcuts and Reload. Lock is the only checked item. Lock toggles retain either menu, while other commands and ordinary outside clicks dismiss it. The app does not change Windows' appearance settings or Explorer files.
+
+Reload finishes inline edits, saves the engine and launches the same executable. The existing instance coordinator requests a graceful saved-state handoff. A failed launch leaves the original app running. Hidden or minimized windows reload minimized.
 
 `Desktop.SelectPreferredMode` runs on restoration. `TimerEngine.PreferredMode` selects an active Timer (running with a future deadline or partially paused), a Stopwatch with an ongoing or retained session, an armed alarm with a future deadline, or `Settings.StartupMode` in that order. The selected mode controls visibility and the taskbar actions. Each service retains its own independent state.
 
@@ -83,7 +93,7 @@ Lap export is a UTF-8 `.txt` file written by `Desktop.SaveSession`, with the loc
 
 Only one alarm can be armed. Clock-time and delay input drafts are stored independently in `Settings.AlarmClockSeconds` (seconds after local midnight) and `Settings.AlarmDelaySeconds` (relative seconds, up to 365 days).
 
-The controller converts the input to an absolute deadline. For **AT A TIME**, it combines today's local date with the selected time, advances a day when the time has passed and converts the target to UTC. The **IN A WHILE** option adds its positive delay to the current UTC time. `SetAlarm` records the resulting deadline, initial duration and kind (`clock` or `delay`). A zero-length relative delay cannot arm, while local midnight is valid in clock mode.
+The controller converts the input to an absolute deadline. For **AT A TIME**, it combines today's local date with the selected time, advances a day when the time has passed and converts the target to UTC. The **IN EXACTLY** option adds its positive delay to the current UTC time. `SetAlarm` records the resulting deadline, initial duration and kind (`clock` or `delay`). A zero-length relative delay cannot arm, while local midnight is valid in clock mode.
 
 `AlarmRemaining` returns the positive time to the deadline, and `TickAlarm` returns true once upon expiry and clears the armed flag. The controller presents the live remaining time, fills a progress bar relative to the original duration, and displays the deadline as a local weekday and AM/PM time. Cancelling leaves the selected input draft available. While idle, Reset clears that draft to zero.
 
@@ -99,7 +109,7 @@ The design uses Consolas, black backgrounds (`#000000`), green text and borders,
 
 `Desktop.Wire` binds the named XAML controls to handlers. Clock and preset editors temporarily substitute inline text fields for display labels or buttons. Commit functions validate values and save changes. Invalid inputs either remain available for correction or are discarded when closing the editor. Active sessions in other modes continue independently.
 
-Drag gestures use the initial value and pointer position, a four-unit movement threshold, then the dominant axis for subsequent movement. The direction is positive for up/right and negative for down/left. The global sensitivity scales the accumulated distance by `DragSensitivity / 30`, rounded to an integer step. Timer and Alarm fields use their corresponding time units, and presets adjust in minutes. Double-click actions share the same controls as selection and drag and start the chosen option through its existing transition methods.
+Drag gestures use the initial value and pointer position, with a four-unit movement threshold. Horizontal and vertical displacement contribute to a single signed distance (right and up add, left and down subtract). The global sensitivity scales this distance by `DragSensitivity / 30`, truncating toward zero to obtain integer steps. A change of direction preserves partial steps, and returning to the starting point restores the original value. Timer and Alarm fields use their corresponding time units, and presets adjust in minutes. Double-click actions share the same controls as selection and drag, with completed drags excluded from double-click shortcuts.
 
 `Desktop.Render` refreshes all clock strings, button labels and availability, progress bars, mode titles, and taskbar/tray descriptions. It leaves active inline fields alone. The visible page determines the dynamic tray icon and thumbnail start/pause action. The tooltip text lists every currently running service, regardless of the visible page, or the brand alone when idle. Stopwatch and Timer share a thumbnail start/pause button, and the tray menu also offers a Timer reset.
 
@@ -170,7 +180,8 @@ Timestamps use the .NET JSON data-contract representation of `DateTime`. The mod
 | `Preset1`, `Preset2`, `Preset3`, `Preset4` | `15`, `25`, `45`, `60` |
 | `SelectedPreset` | `-1` for no match, or zero-based preset index |
 | `Sound`, `Effects` | `true`, `true` |
-| `Brightness`, `DragSensitivity` | `0.9`, `5` |
+| `Theme`, `DragSensitivity` | `"phosphor-green"`, `5` |
+| `Brightness` | `1` for full phosphor intensity |
 | `StartupConfigured` | `false` until startup registration is configured |
 | `StartupMode` | `"timer"` |
 | `StayOnTop`, `WindowSizeUnlocked` | `false`, `false` |
@@ -182,7 +193,9 @@ Timestamps use the .NET JSON data-contract representation of `DateTime`. The mod
 
 ### Validation and migration
 
-`Settings.Validate` constrains preset, clock, brightness, drag sensitivity and window values to valid ranges, repairs missing or invalid fields and verifies mode tags. `TimerEngine.Normalize` ensures state consistency, clamps the Timer duration and remaining time, repairs elapsed values, and assigns missing lap sequence numbers.
+`Settings.Validate` constrains preset, clock, intensity, drag sensitivity and window values to valid ranges, repairs missing or invalid fields and verifies mode and theme tags. Missing intensity defaults to full opacity. `TimerEngine.Normalize` ensures state consistency, clamps the Timer duration and remaining time, repairs elapsed values, and assigns missing lap sequence numbers.
+
+Settings controls apply changes and write state immediately through `ApplyLiveSettings`. Color resources, clock effects and root opacity update while the panel stays open. A loading guard prevents controls from saving defaults while the panel is being populated. Windows startup registration changes only when its checkbox is clicked. Registration failures restore its previous state and leave other settings usable. Save failures appear in the panel and successful saves clear the error.
 
 | Migration | Purpose |
 | --- | --- |

@@ -2,14 +2,25 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="null:hour" Width="380" Height="510" MinWidth="380" MinHeight="390"
         WindowStartupLocation="Manual" WindowStyle="None" ResizeMode="NoResize"
-        Background="#000000" Foreground="#9BFFAF" FontFamily="Consolas" FontSize="12">
+        Background="#000000" Foreground="{DynamicResource Green}" FontFamily="Consolas" FontSize="12">
   <Window.Resources>
+    <Thickness x:Key="PageSpacing">18,12,18,10</Thickness>
     <SolidColorBrush x:Key="Green" Color="#9BFFAF" />
     <SolidColorBrush x:Key="Muted" Color="#678771" />
+    <SolidColorBrush x:Key="Outline" Color="#294332" />
+    <SolidColorBrush x:Key="Line" Color="#355640" />
+    <SolidColorBrush x:Key="Selection" Color="#356744" />
+    <SolidColorBrush x:Key="HoverBackground" Color="#122016" />
+    <SolidColorBrush x:Key="Highlight" Color="#BEFFCB" />
+    <SolidColorBrush x:Key="Title" Color="#8DEFA3" />
+    <SolidColorBrush x:Key="Arrow" Color="#78A986" />
+    <SolidColorBrush x:Key="Glitch" Color="#3FFF89" />
+    <SolidColorBrush x:Key="Progress" Color="#65AE7A" />
+    <Color x:Key="GlowColor">#59FF8D</Color>
     <Style TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Green}" />
+      <Setter Property="Foreground" Value="{DynamicResource Green}" />
       <Setter Property="Background" Value="#000000" />
-      <Setter Property="BorderBrush" Value="#294332" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="12,10" />
       <Setter Property="Cursor" Value="Hand" />
@@ -24,11 +35,11 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Foreground" Value="#9BFFAF" />
+                <Setter Property="Foreground" Value="{DynamicResource Green}" />
                 <Setter TargetName="Frame" Property="Background" Value="#000000" />
-                <Setter TargetName="Frame" Property="BorderBrush" Value="#9BFFAF" />
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Green}" />
               </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#9BFFAF" /></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Green}" /></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Background" Value="#000000" /></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger>
             </ControlTemplate.Triggers>
@@ -40,33 +51,48 @@
       <Setter Property="Height" Value="36" /><Setter Property="FontSize" Value="10" />
       <Setter Property="Padding" Value="3,0" /><Setter Property="Margin" Value="3,0" />
     </Style>
+    <Style x:Key="ThemeSwatchStyle" TargetType="RadioButton">
+      <Setter Property="Width" Value="26" /><Setter Property="Height" Value="26" />
+      <Setter Property="Margin" Value="5,0" /><Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+        <Border x:Name="Frame" BorderBrush="Transparent" BorderThickness="1" Background="#000000">
+          <Border Margin="4" Background="{TemplateBinding Background}" />
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Muted}" /></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Green}" /></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Highlight}" /></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Background" Value="#000000" /><Setter Property="Foreground" Value="{StaticResource Green}" />
-      <Setter Property="CaretBrush" Value="{StaticResource Green}" /><Setter Property="BorderBrush" Value="#294332" />
-      <Setter Property="Padding" Value="10" /><Setter Property="SelectionBrush" Value="#356744" />
+      <Setter Property="Background" Value="#000000" /><Setter Property="Foreground" Value="{DynamicResource Green}" />
+      <Setter Property="CaretBrush" Value="{DynamicResource Green}" /><Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
+      <Setter Property="Padding" Value="10" /><Setter Property="SelectionBrush" Value="{DynamicResource Selection}" />
       <Setter Property="FontFamily" Value="Consolas" />
     </Style>
     <Style x:Key="PresetFrameStyle" TargetType="Border">
-      <Setter Property="Background" Value="#000000" /><Setter Property="BorderBrush" Value="#294332" />
+      <Setter Property="Background" Value="#000000" /><Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
       <Setter Property="BorderThickness" Value="1" /><Setter Property="Height" Value="36" />
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#122016" /></Trigger>
-        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#122016" /></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource HoverBackground}" /></Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="{DynamicResource HoverBackground}" /></Trigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="PresetPencilStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="FontFamily" Value="Segoe UI Symbol" /><Setter Property="FontSize" Value="10" />
       <Setter Property="Padding" Value="0" /><Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Foreground" Value="#678771" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
       <Setter Property="Background" Value="Transparent" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Border Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /></Trigger></ControlTemplate.Triggers>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="PresetValueStyle" TargetType="Button" BasedOn="{StaticResource PresetPencilStyle}">
-      <Setter Property="FontFamily" Value="Consolas" /><Setter Property="Foreground" Value="{StaticResource Green}" />
+      <Setter Property="FontFamily" Value="Consolas" /><Setter Property="Foreground" Value="{DynamicResource Green}" />
       <Setter Property="FontSize" Value="11" /><Setter Property="Padding" Value="0" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
@@ -88,8 +114,8 @@
         </Setter.Value>
       </Setter>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /></Trigger>
-        <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /></Trigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="ClockFieldStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -97,33 +123,36 @@
       <Setter Property="FontSize" Value="64" /><Setter Property="FontWeight" Value="Bold" />
       <Setter Property="TextAlignment" Value="Center" /><Setter Property="Padding" Value="0" />
       <Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="#678771" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     </Style>
     <Style TargetType="CheckBox">
-      <Setter Property="Foreground" Value="{StaticResource Green}" /><Setter Property="Margin" Value="0,8" />
+      <Setter Property="Foreground" Value="{DynamicResource Green}" /><Setter Property="Margin" Value="0,8" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <StackPanel Orientation="Horizontal">
-              <Border x:Name="Box" Width="14" Height="14" Background="#000000" BorderBrush="#678771"
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Border x:Name="Box" Width="14" Height="14" Background="#000000" BorderBrush="{DynamicResource Muted}"
                       BorderThickness="1" Margin="0,0,9,0">
-                <TextBlock x:Name="Mark" Text="×" Foreground="#9BFFAF" HorizontalAlignment="Center"
+                <TextBlock x:Name="Mark" Text="×" Foreground="{DynamicResource Green}" HorizontalAlignment="Center"
                            VerticalAlignment="Center" Visibility="Collapsed" />
               </Border>
               <ContentPresenter VerticalAlignment="Center" />
             </StackPanel>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Visibility" Value="Visible" /></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#9BFFAF" /></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Green}" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="ConfigCheckStyle" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+      <Setter Property="MinHeight" Value="28" /><Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
     <Style TargetType="ComboBox">
-      <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="#8DEFA3" />
+      <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Title}" />
       <Setter Property="FontFamily" Value="Consolas" /><Setter Property="FontSize" Value="24" />
       <Setter Property="FontWeight" Value="Bold" /><Setter Property="Cursor" Value="Hand" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -136,7 +165,7 @@
                                 ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="0,2"
                                 TextElement.Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" />
               <Path x:Name="ModeArrow" Grid.Column="1" Width="9" Height="5" Margin="9,2,2,0"
-                    Data="M 0,0 L 9,0 L 4.5,5 Z" Fill="#78A986" Stretch="Fill"
+                    Data="M 0,0 L 9,0 L 4.5,5 Z" Fill="{DynamicResource Arrow}" Stretch="Fill"
                     IsHitTestVisible="False" VerticalAlignment="Center" />
               <ToggleButton x:Name="DropDownToggle" Grid.ColumnSpan="2" Focusable="False" IsTabStop="False"
                             IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
@@ -157,9 +186,9 @@
               </Popup>
             </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /><Setter TargetName="ModeArrow" Property="Fill" Value="#BEFFCB" /></Trigger>
-              <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /><Setter TargetName="ModeArrow" Property="Fill" Value="#BEFFCB" /></Trigger>
-              <Trigger Property="IsDropDownOpen" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /><Setter TargetName="ModeArrow" Property="Fill" Value="#BEFFCB" /></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /><Setter TargetName="ModeArrow" Property="Fill" Value="{DynamicResource Highlight}" /></Trigger>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /><Setter TargetName="ModeArrow" Property="Fill" Value="{DynamicResource Highlight}" /></Trigger>
+              <Trigger Property="IsDropDownOpen" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /><Setter TargetName="ModeArrow" Property="Fill" Value="{DynamicResource Highlight}" /></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -167,7 +196,7 @@
       </Setter>
     </Style>
     <Style TargetType="ComboBoxItem">
-      <Setter Property="Background" Value="#000000" /><Setter Property="Foreground" Value="#678771" />
+      <Setter Property="Background" Value="#000000" /><Setter Property="Foreground" Value="{DynamicResource Muted}" />
       <Setter Property="FontFamily" Value="Consolas" /><Setter Property="FontSize" Value="14" />
       <Setter Property="FontWeight" Value="Bold" /><Setter Property="Cursor" Value="Hand" />
       <Setter Property="Padding" Value="2,6" /><Setter Property="Template">
@@ -177,7 +206,7 @@
               <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" />
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsHighlighted" Value="True"><Setter Property="Foreground" Value="#BEFFCB" /></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter Property="Foreground" Value="{DynamicResource Highlight}" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -193,7 +222,7 @@
           <ControlTemplate TargetType="ScrollBar">
             <Grid Background="#000000">
               <Track x:Name="PART_Track" IsDirectionReversed="True">
-                <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#355640" Margin="1" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource Line}" Margin="1" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
               </Track>
             </Grid>
           </ControlTemplate>
@@ -205,15 +234,15 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Slider">
-            <Grid><Border Height="2" Background="#355640" />
-              <Track x:Name="PART_Track"><Track.Thumb><Thumb Width="10" Height="18"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#9BFFAF" BorderBrush="#000000" BorderThickness="1" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
+            <Grid><Border Height="2" Background="{DynamicResource Line}" />
+              <Track x:Name="PART_Track"><Track.Thumb><Thumb Width="10" Height="18"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource Green}" BorderBrush="#000000" BorderThickness="1" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
             </Grid>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
   </Window.Resources>
-  <Border BorderBrush="#355640" BorderThickness="1" Background="#000000">
+  <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="#000000">
     <Grid Background="#000000">
       <Grid.RowDefinitions><RowDefinition Height="38" /><RowDefinition Height="*" /></Grid.RowDefinitions>
       <Border x:Name="TitleBar" Background="#000000" BorderThickness="0">
@@ -228,7 +257,7 @@
           </StackPanel>
         </Grid>
       </Border>
-      <Grid Grid.Row="1" Margin="18,12,18,10" x:Name="MainContent" Background="#000000">
+      <Grid Grid.Row="1" Margin="{StaticResource PageSpacing}" x:Name="MainContent" Background="#000000">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <Grid Margin="3,0,3,6">
           <ComboBox x:Name="ModeSelector" HorizontalAlignment="Left" SelectedIndex="0" ToolTip="Choose mode" AutomationProperties.Name="Current mode">
@@ -241,29 +270,35 @@
         <Grid Grid.Row="1" x:Name="TimerPanel" Background="#000000">
           <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="130" /><RowDefinition Height="0.6*" /></Grid.RowDefinitions>
           <StackPanel VerticalAlignment="Center">
-            <TextBlock x:Name="TimerClockLabel" Text="TIMER / COUNTDOWN" FontSize="10" Height="18" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="TimerClockLabel" Text="TIMER / COUNTDOWN" FontSize="10" Height="18" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" />
             <Grid Height="88">
               <Button x:Name="TimerClockButton" Style="{StaticResource ClockButtonStyle}" HorizontalAlignment="Center"
                       ToolTip="Click to edit the Timer clock" AutomationProperties.Name="Edit Timer clock">
-                <Grid>
-                  <TextBlock x:Name="GlitchText" Text="00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#3FFF89" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <!-- Keep hours and minutes centered, with optional seconds beside them. -->
+                <Button.RenderTransform><TranslateTransform X="29.4" /></Button.RenderTransform>
+                <StackPanel Orientation="Horizontal" Height="88">
+                <Grid Width="176">
+                  <TextBlock x:Name="GlitchText" Text="00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Glitch}" Opacity="0" RenderTransformOrigin="0.5,0.5">
                     <TextBlock.RenderTransform><TranslateTransform X="4" Y="-2" /></TextBlock.RenderTransform>
                   </TextBlock>
-                  <TextBlock x:Name="TimerText" Text="00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
-                    <TextBlock.Effect><DropShadowEffect Color="#59FF8D" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
+                  <TextBlock x:Name="TimerText" Text="00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
                   </TextBlock>
                 </Grid>
+                <TextBlock x:Name="TimerSecondsText" Text=":00" FontSize="32" FontWeight="Bold" Width="52.8" Margin="6,0,0,14" VerticalAlignment="Bottom" Visibility="Hidden" />
+                </StackPanel>
               </Button>
-              <StackPanel x:Name="TimerClockEditor" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBox x:Name="TimerHoursInput" Style="{StaticResource ClockFieldStyle}" ToolTip="Hours" AutomationProperties.Name="Timer hours" />
-                <TextBlock Text=":" FontSize="64" FontWeight="Bold" />
-                <TextBox x:Name="TimerMinutesInput" Style="{StaticResource ClockFieldStyle}" ToolTip="Minutes" AutomationProperties.Name="Timer minutes" />
-                <TextBlock Text=":" FontSize="64" FontWeight="Bold" />
-                <TextBox x:Name="TimerSecondsInput" Style="{StaticResource ClockFieldStyle}" ToolTip="Seconds" AutomationProperties.Name="Timer seconds" />
+              <StackPanel x:Name="TimerClockEditor" Height="88" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel.RenderTransform><TranslateTransform X="29.4" /></StackPanel.RenderTransform>
+                <TextBox x:Name="TimerHoursInput" Width="70.4" VerticalAlignment="Center" Style="{StaticResource ClockFieldStyle}" ToolTip="Hours" AutomationProperties.Name="Timer hours" />
+                <TextBlock Text=":" Width="35.2" FontSize="64" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBox x:Name="TimerMinutesInput" Width="70.4" VerticalAlignment="Center" Style="{StaticResource ClockFieldStyle}" ToolTip="Minutes" AutomationProperties.Name="Timer minutes" />
+                <TextBlock Text=":" Width="17.6" FontSize="32" FontWeight="Bold" Margin="6,0,0,14" VerticalAlignment="Bottom" />
+                <TextBox x:Name="TimerSecondsInput" Width="35.2" FontSize="32" Margin="0,0,0,14" VerticalAlignment="Bottom" Style="{StaticResource ClockFieldStyle}" ToolTip="Seconds (optional)" AutomationProperties.Name="Timer seconds" />
               </StackPanel>
             </Grid>
             <Grid Height="24">
-              <TextBlock x:Name="TimerProgress" Text="[░░░░░░░░░░░░░░░░░░░░░░░░]" FontSize="12" HorizontalAlignment="Center" Foreground="#65AE7A" Margin="0,6,0,0" />
+              <TextBlock x:Name="TimerProgress" Text="[░░░░░░░░░░░░░░░░░░░░░░░░]" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource Progress}" Margin="0,6,0,0" />
               <TextBlock x:Name="TimerClockError" Visibility="Collapsed" Background="#000000" Foreground="#FFB17C" FontSize="10" TextWrapping="Wrap" HorizontalAlignment="Center" />
             </Grid>
           </StackPanel>
@@ -272,15 +307,15 @@
         <Grid Grid.Row="1" x:Name="StopwatchPanel" Visibility="Collapsed" Background="#000000">
           <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="130" /><RowDefinition Height="0.6*" /></Grid.RowDefinitions>
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="STOPWATCH / ELAPSED" FontSize="10" Height="18" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" />
+            <TextBlock Text="STOPWATCH / ELAPSED" FontSize="10" Height="18" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" />
             <Grid Height="88">
               <Button x:Name="StopwatchClockButton" Style="{StaticResource ClockButtonStyle}" ToolTip="Double-click to start or resume" AutomationProperties.Name="Stopwatch clock">
               <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center"><Grid>
-              <TextBlock x:Name="StopwatchGlitchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#3FFF89" Opacity="0" RenderTransformOrigin="0.5,0.5">
+              <TextBlock x:Name="StopwatchGlitchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource Glitch}" Opacity="0" RenderTransformOrigin="0.5,0.5">
                 <TextBlock.RenderTransform><TranslateTransform X="4" Y="-2" /></TextBlock.RenderTransform>
               </TextBlock>
               <TextBlock x:Name="StopwatchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
-                <TextBlock.Effect><DropShadowEffect Color="#59FF8D" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
+                <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
               </TextBlock>
               </Grid></Viewbox>
               </Button>
@@ -295,12 +330,12 @@
         <Grid Grid.Row="1" x:Name="AlarmPanel" Visibility="Collapsed" Background="#000000">
           <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="130" /><RowDefinition Height="0.6*" /></Grid.RowDefinitions>
           <StackPanel Grid.Row="0" VerticalAlignment="Center">
-            <TextBlock x:Name="AlarmStatusLabel" Text="NO ALARM SET" FontSize="10" Height="18" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="AlarmStatusLabel" Text="NO ALARM SET" FontSize="10" Height="18" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" />
             <Grid Height="88">
               <Button x:Name="AlarmClockButton" Style="{StaticResource ClockButtonStyle}" HorizontalAlignment="Center"
                       ToolTip="Click to edit the alarm" AutomationProperties.Name="Edit alarm clock">
                 <TextBlock x:Name="AlarmClockText" Text="09:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
-                  <TextBlock.Effect><DropShadowEffect Color="#59FF8D" BlurRadius="20" ShadowDepth="0" Opacity="0.2" /></TextBlock.Effect>
+                  <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="20" ShadowDepth="0" Opacity="0.2" /></TextBlock.Effect>
                 </TextBlock>
               </Button>
               <StackPanel x:Name="AlarmClockEditor" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -310,7 +345,7 @@
               </StackPanel>
             </Grid>
             <Grid Height="24">
-              <TextBlock x:Name="AlarmProgress" Text="[░░░░░░░░░░░░░░░░░░░░░░░░]" FontSize="12" Foreground="#65AE7A" HorizontalAlignment="Center" Margin="0,6,0,0" />
+              <TextBlock x:Name="AlarmProgress" Text="[░░░░░░░░░░░░░░░░░░░░░░░░]" FontSize="12" Foreground="{DynamicResource Progress}" HorizontalAlignment="Center" Margin="0,6,0,0" />
               <TextBlock x:Name="AlarmClockError" Visibility="Collapsed" Background="#000000" Foreground="#FFB17C" FontSize="10" TextWrapping="Wrap" HorizontalAlignment="Center" />
             </Grid>
           </StackPanel>
@@ -328,7 +363,7 @@
         </UniformGrid>
         <UniformGrid x:Name="AlarmModeBar" Grid.Row="2" Columns="2" Margin="-3,0" Visibility="Collapsed">
           <Button x:Name="AlarmClockModeButton" Content="AT A TIME" Style="{StaticResource PageActionStyle}" />
-          <Button x:Name="AlarmDelayModeButton" Content="IN A WHILE" Style="{StaticResource PageActionStyle}" />
+          <Button x:Name="AlarmDelayModeButton" Content="IN EXACTLY" Style="{StaticResource PageActionStyle}" />
         </UniformGrid>
         <UniformGrid x:Name="StopwatchActions" Grid.Row="2" Columns="4" Margin="-3,0" Visibility="Collapsed">
           <Button x:Name="StopwatchPlayButton" Content="▶ START" FontWeight="Bold" Style="{StaticResource PageActionStyle}" />
@@ -377,36 +412,39 @@
         </Grid>
       </Grid>
 
-      <Border x:Name="Overlay" Grid.Row="1" Background="#000000" Padding="25,22" Visibility="Collapsed">
+      <Border x:Name="Overlay" Grid.Row="1" Background="#000000" Padding="{StaticResource PageSpacing}" Visibility="Collapsed">
         <Grid Background="#000000">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-          <Grid Margin="0,0,0,20"><TextBlock x:Name="OverlayTitle" Text="SYSTEM CONFIG" FontSize="22" FontWeight="Bold" /><Button x:Name="BackButton" Content="[ESC]" HorizontalAlignment="Right" Padding="8,5" FontSize="10" /></Grid>
+          <Grid Margin="3,0,3,20" Height="{Binding ActualHeight, ElementName=ModeSelector}"><TextBlock x:Name="OverlayTitle" Text="SYSTEM CONFIG" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" /><Button x:Name="BackButton" Content="[ESC]" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="8,5" FontSize="10" /></Grid>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Background="#000000">
             <StackPanel Background="#000000"><StackPanel x:Name="ConfigPanel">
-              <TextBlock Text="TIMER / STOPWATCH / ALARM" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,0,0,12" />
-              <TextBlock Text="Choose a utility from the dropdown above." FontSize="10" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
-              <TextBlock Text="STARTUP" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,25,0,5" />
-              <CheckBox x:Name="StartupCheck" Content="Start minimized with Windows" />
-              <TextBlock Text="DEFAULT STARTUP PAGE" FontSize="10" Margin="0,14,0,6" />
-              <ComboBox x:Name="StartupModeSelector" SelectedValuePath="Tag" HorizontalAlignment="Left" FontSize="14" FontWeight="Normal" AutomationProperties.Name="Default startup page">
-                <ComboBoxItem Content="TIMER" Tag="timer" />
-                <ComboBoxItem Content="STOPWATCH" Tag="stopwatch" />
-                <ComboBoxItem Content="ALARM" Tag="alarm" />
-              </ComboBox>
-              <TextBlock Text="WINDOW" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,20,0,5" />
-              <CheckBox x:Name="WindowSizeCheck" Content="Unlock window resizing" />
-              <TextBlock Text="SIGNAL / DISPLAY" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,20,0,5" />
-              <CheckBox x:Name="SoundCheck" Content="Timer and alarm sounds" />
-              <CheckBox x:Name="EffectsCheck" Content="Glow + subtle glitch" />
-              <TextBlock Text="PHOSPHOR BRIGHTNESS" FontSize="10" Margin="0,20,0,12" />
-              <Slider x:Name="BrightnessSlider" Minimum="0.35" Maximum="1" SmallChange="0.05" AutomationProperties.Name="Phosphor brightness" />
-              <TextBlock Text="DRAG SENSITIVITY" FontSize="10" Margin="0,20,0,8" />
-              <Slider x:Name="DragSensitivitySlider" Minimum="1" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" AutomationProperties.Name="Drag sensitivity for all time controls" />
-              <Grid Margin="0,4,0,0"><TextBlock Text="SLOW" FontSize="9" Foreground="{StaticResource Muted}" /><TextBlock Text="FAST" FontSize="9" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" /></Grid>
-              <TextBlock Text="Click outside the window to send it to the tray.&#10;Use the tray menu to quit." TextWrapping="Wrap" FontSize="10" Foreground="{StaticResource Muted}" LineHeight="18" Margin="0,25,0,16" />
+              <StackPanel x:Name="StartupPageRow" Orientation="Horizontal" MinHeight="28" Margin="0,0,0,6">
+                <TextBlock Text="DEFAULT STARTUP PAGE" FontSize="11" VerticalAlignment="Center" />
+                <ComboBox x:Name="StartupModeSelector" SelectedValuePath="Tag" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13" FontWeight="Normal" AutomationProperties.Name="Default startup page">
+                  <ComboBoxItem Content="TIMER" Tag="timer" />
+                  <ComboBoxItem Content="STOPWATCH" Tag="stopwatch" />
+                  <ComboBoxItem Content="ALARM" Tag="alarm" />
+                </ComboBox>
+              </StackPanel>
+              <CheckBox x:Name="StartupCheck" Content="Start minimized with Windows" Style="{StaticResource ConfigCheckStyle}" />
+              <CheckBox x:Name="WindowSizeCheck" Content="Unlock window resizing" Style="{StaticResource ConfigCheckStyle}" />
+              <CheckBox x:Name="SoundCheck" Content="Timer and alarm sounds" Style="{StaticResource ConfigCheckStyle}" />
+              <CheckBox x:Name="EffectsCheck" Content="Glow + subtle glitch" Style="{StaticResource ConfigCheckStyle}" />
+              <StackPanel Margin="0,10,0,0">
+                <TextBlock Text="PHOSPHOR INTENSITY" FontSize="11" Margin="0,0,0,4" />
+                <Slider x:Name="BrightnessSlider" Minimum="0.35" Maximum="1" Value="1" SmallChange="0.05" AutomationProperties.Name="Phosphor intensity" />
+              </StackPanel>
+              <StackPanel Margin="0,10,0,0">
+                <TextBlock Text="DRAG SENSITIVITY" FontSize="11" Margin="0,0,0,4" />
+                <Slider x:Name="DragSensitivitySlider" Minimum="1" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" AutomationProperties.Name="Drag sensitivity for all time controls" />
+                <Grid Margin="0,2,0,0"><TextBlock Text="SLOW" FontSize="9" Foreground="{DynamicResource Muted}" /><TextBlock Text="FAST" FontSize="9" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right" /></Grid>
+              </StackPanel>
             </StackPanel></StackPanel>
           </ScrollViewer>
-          <StackPanel Grid.Row="2" Margin="0,12,0,0"><TextBlock x:Name="ConfigError" Foreground="#FFB17C" TextWrapping="Wrap" Margin="0,0,0,10" /><Button x:Name="SaveButton" Content="[ WRITE CONFIG ]" /></StackPanel>
+          <StackPanel x:Name="SettingsFooter" Grid.Row="2" Margin="0,8,0,0">
+            <StackPanel x:Name="ThemeSwatches" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,12" />
+            <TextBlock x:Name="ConfigError" Foreground="#FFB17C" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8" />
+          </StackPanel>
         </Grid>
       </Border>
     </Grid>

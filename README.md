@@ -1,6 +1,6 @@
 # null:hour
 
-**Timer, stopwatch and alarm for Windows.** A compact taskbar and system tray utility with a pure-black background, phosphor-green monospace text and subtle glitch effects.
+**Timer, stopwatch and alarm for Windows.** A compact taskbar and system tray utility with a pure-black background, selectable phosphor colors and subtle glitch effects.
 
 All three tools can run independently in the background while you switch between their pages. The app docks in the bottom-right corner above the taskbar and fits comfortably into a small desktop window.
 
@@ -17,34 +17,47 @@ Screenshots are rendered from the application with sample data at its default wi
 | **Timer** | Countdown blocks up to three hours, four editable presets, inline clock editing, drag-to-adjust, double-click to start, pause and reset. |
 | **Stopwatch** | Start, stop and resume, named laps, individual lap deletion, split and total times, and plain-text session export. |
 | **Alarm** | Set a local clock time or a relative delay, edit the clock inline, view a live countdown and receive a Windows notification when it fires. |
-| **Desktop integration** | Single-click tray restore, automatic taskbar docking, multi-monitor positioning, stay-on-top control, live taskbar hover text and optional Windows startup. |
-| **Appearance** | Compact black and green interface, adjustable phosphor brightness, optional glow and glitch effects, configurable drag sensitivity and unlocked window resizing. |
+| **Desktop integration** | A themed taskbar right-click menu, single-click tray restore, automatic taskbar docking, multi-monitor positioning, stay-on-top control, live taskbar hover text and optional Windows startup. |
+| **Appearance** | Eight color themes on black, live color and intensity adjustment, optional glow and glitch effects, configurable drag sensitivity and unlocked window resizing. |
 | **Persistence** | Local settings, lap records and active clock states save automatically and survive application restarts. |
 
-## Quick start
+## Download and install
 
-### Requirements
+For x64 Windows 10 or 11, open the [GitHub Releases page](https://github.com/kxrvvs/null-hour/releases/latest) and download `NullHour-Setup-<version>-x64.exe`. Run it to install for your Windows account. The installer creates a Start menu shortcut and offers an optional desktop shortcut.
 
-- 64-bit Windows 10 or Windows 11 with .NET Framework 4.8 and Windows PowerShell.
-- The .NET Framework C# compiler and WPF assemblies included in the Windows framework installation.
-- Git, if cloning the source repository.
+The app requires .NET Framework 4.8 or later. If Setup reports it is missing, install it from [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48) and run Setup again.
 
-There are no third-party runtime packages or online accounts required. The application uses WPF, Windows Forms for tray integration and standard Windows APIs.
+For a portable copy, download `NullHour-<version>-x64.exe` and run it from a folder of your choice. Both downloads use the same local settings and sessions. Release downloads are available after a release is published.
 
-### Build and run
+The release also includes `SHA256SUMS.txt` for verifying the downloads. In PowerShell, run `Get-FileHash .\NullHour-Setup-1.0.0-x64.exe -Algorithm SHA256` with the downloaded filename and compare the result with the matching entry. Builds are unsigned and Windows may show a publisher warning.
 
-Open the repository folder in PowerShell and run these two commands.
+On first launch, the app enables minimized startup at Windows sign-in. Change **Start minimized with Windows** in the gear settings to control this behavior.
+
+To update, quit the app from its tray menu and run the new installer. To remove the installed app, use **Settings → Apps → Installed apps** in Windows. Uninstalling preserves your saved sessions.
+
+## Build from source
+
+Source builds require x64 Windows, .NET Framework 4.8 and Windows PowerShell. Git is needed to clone the repository. No third-party runtime packages are required.
 
 ```powershell
+git clone https://github.com/kxrvvs/null-hour.git
+cd null-hour
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\bin\NullHour.exe
 ```
 
 The build produces a single Windows executable in `bin/NullHour.exe`. The XAML interface, application manifest and icon are embedded during compilation. You can also double-click `Start NullHour.cmd` to build on demand and launch the app.
 
-The first launch enables minimized startup at Windows sign-in. Change **Start minimized with Windows** in the gear settings to control this behavior.
-
 To update an existing copy, choose **Quit** from the tray menu, rebuild and launch the new executable. If you already have a compatible executable built from this repository, you can run it directly. Launching another instance requests a saved-state handoff from the existing instance.
+
+To build the installer and portable release files, run the following commands. The first downloads a pinned, SHA-256-verified copy of Inno Setup into the ignored `.tools` folder.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Get-InnoSetup.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-installer.ps1
+```
+
+The output is in `dist/`. See the [development guide](docs/development.md#publishing-a-release) for the GitHub release process.
 
 ## Using null:hour
 
@@ -53,8 +66,10 @@ Click the mode title or its arrow to switch between Timer, Stopwatch and Alarm. 
 - Click a Timer preset to select it, or double-click to start it immediately.
 - Click an editable clock to type its time. Drag its number fields up or right to increase their values, and down or left to decrease them.
 - Click **LAP** in Stopwatch to record elapsed time and a split. Use the pencil to rename a lap or **×** to delete it.
-- In Alarm, choose **AT A TIME** or **IN A WHILE**, then set the clock and press **SET ALARM**.
+- In Alarm, choose **AT A TIME** or **IN EXACTLY**, then set the clock and press **SET ALARM**.
 - Click **LOCK** to keep the window on top. Click the gear beside it for settings. Clicking away otherwise hides the window in the tray.
+- Settings apply and save as you change them, with immediate color and intensity feedback.
+- Right-click the taskbar button for the app's themed menu. Shift + right-click opens the Windows menu for Pin/Unpin.
 
 Read the [user guide](docs/user-guide.md) for all controls, keyboard gestures, settings, session behavior and troubleshooting.
 

@@ -18,7 +18,8 @@ namespace NullHour {
         [DataMember] public int SelectedPreset = -1;
         [DataMember] public bool Sound = true;
         [DataMember] public bool Effects = true;
-        [DataMember] public double Brightness = 0.9;
+        [DataMember] public double Brightness = 1;
+        [DataMember] public string Theme = ThemeCatalog.DefaultId;
         [DataMember] public double DragSensitivity = 5;
         [DataMember] public bool StartupConfigured;
         [DataMember] public string StartupMode = "timer";
@@ -35,6 +36,8 @@ namespace NullHour {
             DragSensitivity = 5;
             WindowWidth = DefaultWindowWidth; WindowHeight = DefaultWindowHeight;
             StartupMode = "timer";
+            Theme = ThemeCatalog.DefaultId;
+            Brightness = 1;
         }
         public void Validate() {
             if (DurationMinutes <= 0 && LegacyFocus.HasValue && LegacyFocus.Value > 0) DurationMinutes = LegacyFocus.Value;
@@ -47,7 +50,8 @@ namespace NullHour {
             if (SelectedPreset < 0 || SelectedPreset > 3 || values[SelectedPreset] != DurationMinutes) {
                 SelectedPreset = Array.IndexOf(values, DurationMinutes);
             }
-            Brightness = double.IsNaN(Brightness) || double.IsInfinity(Brightness) ? 0.9 : Math.Max(0.35, Math.Min(1, Brightness));
+            Theme = ThemeCatalog.Find(Theme).Id;
+            Brightness = double.IsNaN(Brightness) || double.IsInfinity(Brightness) ? 1 : Math.Max(0.35, Math.Min(1, Brightness));
             DragSensitivity = double.IsNaN(DragSensitivity) || double.IsInfinity(DragSensitivity) || DragSensitivity <= 0 ? 5 : Math.Max(1, Math.Min(10, DragSensitivity));
             if (double.IsNaN(WindowWidth) || double.IsInfinity(WindowWidth) || WindowWidth < DefaultWindowWidth || WindowWidth > 32767) WindowWidth = DefaultWindowWidth;
             if (double.IsNaN(WindowHeight) || double.IsInfinity(WindowHeight) || WindowHeight < MinimumWindowHeight || WindowHeight > 32767) WindowHeight = DefaultWindowHeight;

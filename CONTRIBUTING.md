@@ -18,6 +18,8 @@ null:hour is a small Windows desktop utility. Its design favors independent cloc
 
 Keep production code compatible with the .NET Framework compiler used by `build.ps1`. The project has no dependency restore step. Add or adjust focused tests for timing fixes, migration changes and interaction regressions. Use explicit timestamps in engine tests where possible.
 
+For installer and release changes, follow the [packaging guide](docs/development.md#packaging-locally). The GitHub workflow builds the installer and checks installation, upgrade and removal on a disposable Windows runner.
+
 ## Regression checklist
 
 Depending on the change, verify the following in a normal Windows desktop session.

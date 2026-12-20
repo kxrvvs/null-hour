@@ -14,7 +14,7 @@ None.
 - [x] Delete individual laps while preserving session timing, other laps, numbering, and future splits across saving and reopening.
 
 - [x] Double-click a Timer preset to select and start its saved duration immediately.
-- [x] Default In a while to `00:00:00` and allow zero drafts and dragging down to zero.
+- [x] Default In exactly to `00:00:00` and allow zero drafts and dragging down to zero.
 - [x] Default to Timer on launch and restore, prioritizing active Timer, Stopwatch, and Alarm sessions in that order.
 - [x] Add a setting to choose the default startup page.
 
@@ -36,7 +36,7 @@ None.
 - [x] Add a global setting for drag sensitivity across all controls that support dragging.
 - [x] Support horizontal dragging too, with left lowering and right raising the value.
 - [x] Split inline editing of the main Timer and Alarm clocks into separate hour and minute fields. Tab or Enter moves from hours to minutes, and Shift+Tab moves back. Timer also keeps a separate seconds field.
-- [x] Let double-clicking time buttons in Alarm and Stopwatch start immediately. Double-clicking **AT A TIME** or **IN A WHILE** starts the chosen alarm option using the currently entered time.
+- [x] Let double-clicking time buttons in Alarm and Stopwatch start immediately. Double-clicking **AT A TIME** or **IN EXACTLY** starts the chosen alarm option using the currently entered time.
 - [x] Align the clocks and action buttons across all three pages and make spacing consistent.
 - [x] When restoring from a taskbar icon, open the window on the monitor whose taskbar was clicked.
 - [x] Let the Timer clock be adjusted before starting by dragging its minutes and seconds up or down separately.
