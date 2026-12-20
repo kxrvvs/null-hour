@@ -11,19 +11,28 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NullHour.Desktop_is1'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if ((Test-Path -LiteralPath $uninstallKey) -or
-    (Get-ItemPropertyValue -LiteralPath $runKey -Name NullHour -ErrorAction SilentlyContinue)) {
+
+function Get-TestStartup {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
+    if ($null -eq $key) { return $null }
+    try { return $key.GetValue('NullHour', $null) }
+    finally { $key.Dispose() }
+}
+
+if ((Test-Path -LiteralPath $uninstallKey) -or $null -ne (Get-TestStartup)) {
     throw 'An existing null:hour installation or startup entry was found.'
 }
 
 $directory = Join-Path $env:RUNNER_TEMP ('null-hour-install-test-' + [Guid]::NewGuid().ToString('N'))
 $executable = Join-Path $directory 'NullHour.exe'
 $uninstaller = Join-Path $directory 'unins000.exe'
+$setupLog = $directory + '.setup.log'
+$uninstallLog = $directory + '.uninstall.log'
 $testStartup = '"' + (Join-Path $directory 'portable\NullHour.exe') + '" --startup'
 $installedStartup = '"' + $executable + '" --startup'
 
 function Invoke-TestSetup {
-    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', ('/DIR="{0}"' -f $directory))
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', ('/DIR="{0}"' -f $directory), ('/LOG="{0}"' -f $setupLog))
     $process = Start-Process -FilePath $SetupPath -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Setup failed with exit code $($process.ExitCode)." }
 }
@@ -42,23 +51,31 @@ try {
 
     New-ItemProperty -LiteralPath $runKey -Name NullHour -Value $testStartup -PropertyType String -Force | Out-Null
     Invoke-TestSetup
-    if ((Get-ItemPropertyValue -LiteralPath $runKey -Name NullHour) -ne $installedStartup) {
+    if ((Get-TestStartup) -ne $installedStartup) {
         throw 'Upgrade did not update the existing startup path.'
     }
 
-    $process = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -WindowStyle Hidden -Wait -PassThru
+    $process = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $uninstallLog)) -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $executable) -or (Test-Path -LiteralPath $uninstallKey)) {
         throw 'Uninstall did not remove the application and its registration.'
     }
-    if (Get-ItemPropertyValue -LiteralPath $runKey -Name NullHour -ErrorAction SilentlyContinue) {
+    if (Get-TestStartup) {
         throw 'Uninstall did not remove the matching startup entry.'
     }
     Write-Output 'Passed installer, upgrade, startup migration and uninstall checks.'
+} catch {
+    foreach ($log in @($setupLog, $uninstallLog)) {
+        if (Test-Path -LiteralPath $log) {
+            Write-Host "Last lines of $log"
+            Get-Content -LiteralPath $log -Tail 35 | ForEach-Object { Write-Host $_ }
+        }
+    }
+    throw
 } finally {
     if (Test-Path -LiteralPath $uninstaller) {
         Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -WindowStyle Hidden -Wait
     }
-    $currentStartup = Get-ItemPropertyValue -LiteralPath $runKey -Name NullHour -ErrorAction SilentlyContinue
+    $currentStartup = Get-TestStartup
     if ($currentStartup -eq $testStartup -or $currentStartup -eq $installedStartup) {
         Remove-ItemProperty -LiteralPath $runKey -Name NullHour
     }
