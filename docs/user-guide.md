@@ -1,0 +1,142 @@
+# User guide
+
+null:hour combines a block countdown, a stopwatch with laps, and a one-off alarm. These three tools have independent state. You can start one, switch to another, and keep both running while the window is hidden.
+
+## The window
+
+The small title bar contains the app name and four controls. **LOCK** toggles stay-on-top, the gear opens settings, **_** minimizes to the taskbar, and **×** hides the application in the system tray. Drag the title bar to move the window. Opening or restoring the app docks it at the bottom right of the applicable monitor's work area.
+
+Click the larger green title or down arrow to switch modes. The dropdown lists only the other two modes. A suffix such as `TIMER://25:00` or `STOPWATCH://00:01:20` reflects that mode's clock, with `NULL` at zero. The choice of page does not affect the other clocks.
+
+The window defaults to 380 × 510 device-independent units, equivalent to pixels at 100% Windows scaling. Resizing is disabled by default. Unlock it in settings for a custom size, using the edges or corners. Its minimum size is 380 × 390. Locking resizing restores the default size, and unlocking restores the last custom dimensions.
+
+When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. Right-click the tray icon for **Open null:hour**, start/stop or reset controls, and **Quit**. Taskbar and tray hover text lists only the currently running tools and their times. When all are idle, the hover text is `null:hour`.
+
+## Timer
+
+![Timer at its default window size](screenshots/timer.png)
+
+The Timer counts down a single block of up to three hours. It starts at `00:00` in a fresh installation. Set a positive duration before starting it.
+
+1. Select one of the four presets, or click the main clock to set a custom time.
+2. Press **START** to start the block. You can also double-click a preset to select and start it in one step.
+3. Use **PAUSE** to freeze the countdown and **RESUME** to continue it.
+4. Press **RESET** once to stop and restore the chosen duration. Press it a second consecutive time to clear the duration to `00:00`.
+
+The progress bar fills as the chosen block elapses. Upon completion, the Timer stops at zero and sends a Windows notification, with an optional system sound. It does not schedule another block automatically.
+
+### Presets
+
+Four preset buttons default to 15, 25, 45 and 60 minutes. Each accepts a whole-minute value from 1 to 180. Click the pencil inside a preset to edit its value in place. Press Enter or click away to save a valid input, or Escape to cancel. Drag the preset value up/right to increase its minutes and down/left to decrease them.
+
+Editing a preset used by a running or partially paused countdown preserves that countdown's remaining time. To use the new preset immediately, select it. Selecting any preset replaces the current Timer block, and double-clicking starts the replacement.
+
+### Main clock
+
+The main Timer clock uses `MM:SS` below one hour and `HH:MM:SS` at one hour or above. When stopped or paused, click a number field or the clock to open separate hour, minute and second input fields. Custom durations range from `00:00:00` through `03:00:00`.
+
+- Tab moves between fields and Shift+Tab moves backwards.
+- Enter from hours advances to minutes. Enter from minutes or seconds saves the edited time.
+- Clicking away saves a valid edit, and Escape discards it.
+- Drag the displayed number fields up/right to increase their corresponding units, and down/left to decrease them. The value stops at zero or the maximum.
+
+Editing a paused clock to a different time creates a new ready block of that length. An unchanged edit preserves the paused countdown.
+
+## Stopwatch
+
+![Stopwatch with named and numbered lap records](screenshots/stopwatch.png)
+
+Press **START** to begin the stopwatch, or double-click the main clock. The stopwatch shows elapsed hours, minutes and seconds. **STOP** freezes the elapsed time and **RESUME** continues from it. **RESET** clears the stopwatch and all its lap records.
+
+While the stopwatch is running, press **LAP** to record a time mark. Each lap has a stable number, a name, a split (elapsed time since the last recorded lap mark), and its total elapsed time since the run began. The first split measures from the beginning of the stopwatch. Stopped time does not count towards the elapsed time or the splits.
+
+- Click a lap's pencil or name to rename it inline. Names are trimmed and must contain 1–48 characters. Enter or clicking away saves a valid name, and Escape cancels the edit.
+- Click **×** on the right of a lap to delete its record. The stopwatch and other laps keep their times and numbers. Later lap numbers continue the original sequence. If you delete the latest lap, the next split is still calculated from that recorded time mark.
+- **SAVE .TXT** opens a save dialog for the current session, including its elapsed time and retained laps. It can be used while running or stopped.
+
+An example exported session looks like this.
+
+```text
+null:hour STOPWATCH SESSION
+Date  2026-01-15 14:30
+Elapsed 00:01:20
+Laps  2
+Warmup | split +00:00:20 | elapsed 00:00:20
+First pass | split +00:00:45 | elapsed 00:01:05
+```
+
+## Alarm
+
+![Alarm in the time-of-day entry mode](screenshots/alarm.png)
+
+The Alarm provides two ways to set a one-off notification. The two options retain their own editable clock values until changed or reset.
+
+| Option | Meaning | Example |
+| --- | --- | --- |
+| **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `09:00`. | `21:30` schedules 9:30 PM. |
+| **IN A WHILE** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30` schedules an alarm in 30 minutes. |
+
+Click an option, then click the main clock to edit its hours and minutes inline. Tab or Enter from the hours field advances to minutes, and Shift+Tab returns to hours. Enter from the minutes field sets an alarm. Click away to save a valid draft, or use Escape to cancel editing. You can also drag the hours and minutes up/right or down/left while the alarm is idle.
+
+- Time-of-day hours range from 00 to 23, and minutes range from 00 to 59. Dragging wraps across midnight. `00:00` is a valid midnight alarm.
+- Relative delays support a range of zero to 365 days. A zero delay can be saved but cannot arm an alarm. A valid nonzero delay is required to start it. The idle clock shows hours and minutes, with seconds included for zero and existing second-precision durations.
+
+Press **SET ALARM**, double-click the main clock or its inline fields, or double-click the selected option to set the current alarm. When armed, the main clock counts down in hours, minutes and seconds and the smaller line above it shows the scheduled local weekday and AM/PM time (for example, `ALARM SET / Thu 09:30 PM`). Invalid fields must be corrected before an alarm can be set.
+
+When an alarm is armed, press **CANCEL** to stop it. When idle, the same button becomes **RESET** and clears the selected option's clock to zero. Resetting one option preserves the value stored for the other. The app allows one armed alarm at a time.
+
+## Settings
+
+Open the gear icon and use **[ WRITE CONFIG ]** to apply and save changes. Use **[ESC]** or Escape to leave the settings screen without applying pending changes.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| Start minimized with Windows | On at first launch | Starts null:hour when you sign in, minimized and without taking focus. |
+| Default startup page | Timer | The page to show on a launch or restore when none of the tools has a session that takes priority. Choices are Timer, Stopwatch and Alarm. |
+| Unlock window resizing | Off | Allows resizing from the edges and corners and remembers the custom window dimensions. |
+| Timer and alarm sounds | On | Plays Windows system sounds for a completion or an alarm. |
+| Glow + subtle glitch | On | Controls the Timer and Stopwatch glow and occasional glitch effects. |
+| Phosphor brightness | 90% | Changes the opacity of the application content and settings. Range is 35–100%. |
+| Drag sensitivity | 5 out of 10 | Controls the change in time for each unit of pointer movement. Higher values require less movement. Applies to editable Timer and Alarm clocks and Timer presets. |
+
+**LOCK / LOCKED** is a separate control in the title bar. Its state is saved automatically.
+
+On launch or restore, the app selects the first applicable page in this order.
+
+1. Running or partially paused Timer.
+2. Running or stopped Stopwatch session with elapsed time or laps.
+3. Armed alarm with a future deadline.
+4. Configured default startup page.
+
+An idle Timer preset or draft alarm does not take priority on its own. Switching pages manually while the app is open lets you work with any tool.
+
+## Notifications and background operation
+
+Keep the app running in the tray for countdown notifications. Timer completion and alarms display Windows notification balloons and play the configured system sounds where permitted. The operating system's notification or focus settings can suppress these alerts.
+
+Clock deadlines are stored as absolute times, so a running countdown can catch up after the computer sleeps or the app reopens. If an alarm or Timer expires while the app is closed, you may receive its completion notification when you reopen the app. null:hour does not wake your computer or deliver notifications while its process is stopped.
+
+## Data, updating and removal
+
+Preferences and sessions are saved under `%LOCALAPPDATA%\NullHour`. The files include `state.json` (current save), `state.json.bak` (previous save) and, when recovery is needed, a copy ending in `.corrupt-<timestamp>`. An interrupted write may also leave `state.json.tmp`. The files are ordinary local JSON and can include lap names, times and other settings.
+
+To back up your saved sessions, quit using the tray menu and copy the data folder to a safe location. To restore a backup, quit the app, preserve the current `state.json`, and replace it with a known-good copy named `state.json`. Reopen the app to load it. The backup file is retained for manual recovery, and unreadable current state falls back to fresh defaults.
+
+To update, quit the app, build or copy the replacement `NullHour.exe` into your chosen application directory, then open it again. The local settings and sessions remain available. If Windows startup points to an old location after moving the executable, open settings in the new location and save **Start minimized with Windows** again.
+
+To remove the app, first disable Windows startup in settings and save, quit from the tray, and delete the application files. The local data directory can be retained for later use or deleted separately if you want to permanently remove your settings and saved sessions. Export or back up useful stopwatch sessions before deleting the data directory.
+
+## Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| The window disappeared | It may have hidden in the tray. Click the green icon, including in the hidden-icons area, to restore it. Use **LOCK** if you want it to remain visible. |
+| Start or Set Alarm is unavailable | The relevant countdown or delay must have a positive duration, and invalid or active clock fields must be resolved. `00:00` remains valid for a time-of-day alarm at midnight. |
+| A clock cannot be edited | Pause the Timer or cancel the alarm before editing its main clock. |
+| An alarm or Timer did not sound | Check that the app was running when the deadline arrived, sounds are enabled in its settings and Windows permits the notification and system sound. |
+| Resizing is unavailable | Enable **Unlock window resizing** and save configuration. |
+| Another instance could not be closed | Choose **Quit** from the existing instance's tray menu and try opening the new executable again. |
+| Build reports access denied to `NullHour.exe` | Quit any running copy before rebuilding, then rerun the build command. |
+| Settings disappeared | Look for `state.json.bak` or a preserved `.corrupt-` file in the local data directory before starting a new session. |
+
+For source-level details, see [architecture](architecture.md) and [development](development.md).

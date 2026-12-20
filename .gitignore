@@ -1,0 +1,14 @@
+bin/
+obj/
+*.user
+*.log
+.vs/
+.lap-test-*/
+.nullhour-instance-test-*/
+__pycache__/
+*.py[cod]
+/state.json
+/state.json.bak
+/state.json.tmp
+/state.json.corrupt-*
+/NullHour-*.txt
