@@ -14,10 +14,10 @@ Screenshots are rendered from the application with sample data at its default wi
 
 | Tool | Features |
 | --- | --- |
-| **Timer** | Countdown blocks up to three hours, four editable presets, inline clock editing, drag-to-adjust, double-click to start, pause and reset. |
+| **Timer** | Countdown blocks up to `60:60:60`, four editable presets, inline clock editing, drag-to-adjust, double-click to start, pause and reset. |
 | **Stopwatch** | Start, stop and resume, named laps, individual lap deletion, split and total times, and plain-text session export. |
 | **Alarm** | Set a local clock time or a relative delay, edit the clock inline, view a live countdown and receive a Windows notification when it fires. |
-| **Desktop integration** | A themed taskbar right-click menu, single-click tray restore, automatic taskbar docking, multi-monitor positioning, stay-on-top control, live taskbar hover text and optional Windows startup. |
+| **Desktop integration** | A themed tray menu, single-click tray restore, automatic taskbar docking, multi-monitor positioning, stay-on-top control, live taskbar hover text and optional Windows startup. |
 | **Appearance** | Eight color themes on black, live color and intensity adjustment, optional glow and glitch effects, configurable drag sensitivity and unlocked window resizing. |
 | **Persistence** | Local settings, lap records and active clock states save automatically and survive application restarts. |
 
@@ -29,7 +29,7 @@ The app requires .NET Framework 4.8 or later. If Setup reports it is missing, in
 
 For a portable copy, download `NullHour-<version>-x64.exe` and run it from a folder of your choice. Both downloads use the same local settings and sessions. Release downloads are available after a release is published.
 
-The release also includes `SHA256SUMS.txt` for verifying the downloads. In PowerShell, run `Get-FileHash .\NullHour-Setup-1.0.0-x64.exe -Algorithm SHA256` with the downloaded filename and compare the result with the matching entry. Builds are unsigned and Windows may show a publisher warning.
+The release also includes `SHA256SUMS.txt` for verifying the downloads. In PowerShell, run `Get-FileHash .\NullHour-Setup-*.exe -Algorithm SHA256` in the download folder and compare the result with the matching entry. Builds are unsigned and Windows may show a publisher warning.
 
 On first launch, the app enables minimized startup at Windows sign-in. Change **Start minimized with Windows** in the gear settings to control this behavior.
 
@@ -59,6 +59,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-installer.ps1
 
 The output is in `dist/`. See the [development guide](docs/development.md#publishing-a-release) for the GitHub release process.
 
+To publish an update from `main`, run these commands after making your changes.
+
+```powershell
+.\bump-version.ps1
+git add -A
+git commit -m "Update"
+git push
+```
+
+GitHub tests the update and publishes the release automatically when `VERSION` changes. For changes you want to push without publishing, skip the version bump.
+If `VERSION` has already been updated for this release, skip the first command.
+Run `git status` before `git add -A` to review the files that will be included.
+
 ## Using null:hour
 
 Click the mode title or its arrow to switch between Timer, Stopwatch and Alarm. `NULL` appears in the title when the corresponding clock is zero. Every other title shows its current clock value.
@@ -69,7 +82,7 @@ Click the mode title or its arrow to switch between Timer, Stopwatch and Alarm. 
 - In Alarm, choose **AT A TIME** or **IN EXACTLY**, then set the clock and press **SET ALARM**.
 - Click **LOCK** to keep the window on top. Click the gear beside it for settings. Clicking away otherwise hides the window in the tray.
 - Settings apply and save as you change them, with immediate color and intensity feedback.
-- Right-click the taskbar button for the app's themed menu. Shift + right-click opens the Windows menu for Pin/Unpin.
+- Right-click the tray icon for the app menu. The taskbar button uses the Windows context menu.
 
 Read the [user guide](docs/user-guide.md) for all controls, keyboard gestures, settings, session behavior and troubleshooting.
 

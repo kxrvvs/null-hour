@@ -14,7 +14,6 @@ null-hour/
   TimerEngine.cs           Independent timing and persisted state
   ThemeCatalog.cs          Color palettes
   DesktopIntegration.cs    Windows integration helpers
-  TaskbarMenuInput.cs      Taskbar accessibility and right-click handling
   InstanceCoordinator.cs   Single-instance handoff
   MainWindow.xaml          WPF UI and styles
   app.manifest             Application manifest
@@ -62,9 +61,6 @@ System.Core.dll
 System.Runtime.Serialization.dll
 System.Drawing.dll
 System.Windows.Forms.dll
-Accessibility.dll
-UIAutomationClient.dll
-UIAutomationTypes.dll
 WindowsBase.dll
 PresentationCore.dll
 PresentationFramework.dll
@@ -81,6 +77,8 @@ Choose the command for a normal or minimized startup.
 ```
 
 The second command is the minimized launch form consumed by Windows startup. Both forms use the instance coordinator to request a handoff from an existing copy. When manually rebuilding, quit the existing app via its tray menu first so the compiler can overwrite the executable. Launching with `Start NullHour.cmd` invokes the build only if the executable is missing.
+
+Builds targeting the same output directory are serialized across processes. Builds targeting different directories can run independently.
 
 If the framework compiler cannot be found, confirm the required .NET Framework installation. Build errors stop the script before a success message. Keep the error output when reporting a compilation problem.
 
@@ -100,6 +98,7 @@ No external test framework is installed. `test.ps1` compiles the C# test harness
 | `InstanceTests.cs` | Cooperative process shutdown, saved-state handoff, legacy state copy and preservation of existing current state. |
 | `ModeSelectorTests.ps1` | Borderless selector template, arrow, whole-title click target, selection labels and hiding the currently selected item. |
 | `InlineEditorTests.cs` | WPF clock, preset and lap editing, keyboard and drag gestures, alarm controls, double-click actions, live summaries, preferred-mode selection, window sizing, bottom alignment and monitor docking. |
+| `ConcurrentBuildTests.ps1` | Two simultaneous builds targeting the same output directory and validation of the resulting executable. |
 
 The suite measures and arranges WPF controls at several window sizes. Native monitor checks use the current desktop's available monitors and taskbars, so an interactive Windows session is best for complete verification. The tests report failures through nonzero exit codes. A passing run's console output includes a count of the timing checks and the WPF editor checks along with the instance and mode-selector summaries.
 
@@ -156,19 +155,20 @@ Use `-SkipBuild` to package an existing `bin/package/NullHour.exe` with the matc
 
 ## Publishing a release
 
-1. Update `VERSION` to the desired numeric `major.minor.patch` version. Keep each component at or below 65534.
-2. Commit the source, tests, documentation, `VERSION`, and GitHub workflow. Include `TaskbarMenuInput.cs` and `ThemeCatalog.cs` if they are still untracked.
-3. Push the commit and a matching tag, for example.
+From `main`, bump the version before committing a release.
 
-   ```powershell
-   git tag -a v1.0.0 -m "null:hour 1.0.0"
-   git push origin main
-   git push origin v1.0.0
-   ```
+```powershell
+.\bump-version.ps1
+git add -A
+git commit -m "Update"
+git push
+```
 
-4. The Windows build workflow runs the test suite, packages both downloads and checks installation, upgrade and removal on a disposable GitHub-hosted runner. A matching version tag creates a **draft** GitHub release with the downloads and checksums. Review the draft and publish it when ready.
+The script increments the patch version. Use `.\bump-version.ps1 -Part minor` or `-Part major` for larger releases. You can also edit `VERSION` directly. If `VERSION` is already updated for the release, skip the first command. Each component must be at most 65534. Review `git status` before staging all changes.
 
-Pushes to `main` and pull requests also build and upload downloadable workflow artifacts. If a release creation fails after creating a draft, inspect the existing draft before retrying.
+When a push changes `VERSION` on `main`, GitHub runs the tests, builds both downloads, checks installation, upgrade and removal, then creates the matching tag and publishes the release with checksums. A version already assigned to another commit causes the release job to stop. If publication fails, rerun the failed workflow after fixing the problem.
+
+For code changes that should stay unreleased, skip the version bump and use the same Git commands. Pushes to `main` and pull requests still build and upload workflow artifacts. When using a pull request, the release starts when the version change reaches `main`.
 
 ## Sharing the repository
 
@@ -178,6 +178,6 @@ Generated `bin/`, `dist/` and `.tools/` files stay outside source control. The r
 
 Before sharing a new version, build from a clean source checkout and run the full suite. Check the tray restore behavior, all three independent clocks, notifications, and process handoff in a normal desktop session. If the interface has changed, refresh the documentation screenshots.
 
-The repository owner can select a project license and publish the draft release when ready. The generated executables are unsigned.
+The repository owner can select a project license. The generated executables are unsigned.
 
 For a source-level explanation of data contracts, timing behavior and Windows integration, see [architecture](architecture.md).

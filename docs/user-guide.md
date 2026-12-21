@@ -10,37 +10,37 @@ Click the larger green title or down arrow to switch modes. The dropdown lists o
 
 The window defaults to 380 × 510 device-independent units, equivalent to pixels at 100% Windows scaling. Resizing is disabled by default. Unlock it in settings for a custom size, using the edges or corners. Its minimum size is 380 × 390. Locking resizing restores the default size, and unlocking restores the last custom dimensions.
 
-When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. The tray and taskbar share the same themed right-click menu. Both contain **Open null:hour**, active Timer or Stopwatch playback controls, **Reset Timer**, a separator, the three mode buttons, another separator, **Lock on top**, **Settings**, **Reload null:hour**, a final separator and **Quit**. Reload saves sessions and preferences before handing off to a replacement instance. Taskbar and tray hover text lists only the currently running tools and their times. When all are idle, the hover text is `null:hour`.
+When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. Right-click the tray icon to open the themed menu. It contains **Open null:hour**, **Lock on top**, a separator, the three mode buttons, another separator, **Settings**, **Reload null:hour**, a final separator and **Quit**. Reload saves sessions and preferences before handing off to a replacement instance. Taskbar and tray hover text lists only the currently running tools and their times. When all are idle, the hover text is `null:hour`.
 
-Right-click null:hour's main taskbar button to open its custom black menu. It follows the selected theme color and phosphor intensity, including text, hover states and disabled commands. Use it to open the app, switch modes, start or stop the active Timer or Stopwatch, reset the Timer, toggle Lock, open Settings or quit. Shift + right-click preserves the standard Windows menu, including Pin/Unpin. The replacement runs only while null:hour is running. Other apps retain their normal right-click behavior. If the taskbar button cannot be identified, Windows handles the click normally.
+The taskbar button uses the standard Windows context menu, including Pin/Unpin when available.
 
-In both menus, only **Lock on top** has a checkmark. The mode entries are ordinary buttons. Toggling Lock keeps the menu open so you can choose another command. Clicking outside or pressing Escape closes it normally.
+In the tray menu, only **Lock on top** has a checkmark. The mode entries are ordinary buttons. Toggling Lock keeps the menu open so you can choose another command. Clicking outside or pressing Escape closes it normally.
 
 ## Timer
 
 ![Timer at its default window size](screenshots/timer.png)
 
-The Timer counts down a single block of up to three hours. It starts at `00:00` in a fresh installation. Set a positive duration before starting it.
+The Timer counts down a single block of up to `60:60:60`. It starts at `00:00:00` in a fresh installation. Set a positive duration before starting it.
 
 1. Select one of the four presets, or click the main clock to set a custom time.
 2. Press **START** to start the block. You can also double-click a preset to select and start it in one step.
 3. Use **PAUSE** to freeze the countdown and **RESUME** to continue it.
-4. Press **RESET** once to stop and restore the chosen duration. Press it a second consecutive time to clear the duration to `00:00`.
+4. Press **RESET** once to stop and restore the chosen duration. Press it a second consecutive time to clear the duration to `00:00:00`.
 
 The progress bar fills as the chosen block elapses. Upon completion, the Timer stops at zero and sends a Windows notification, with an optional system sound. It does not schedule another block automatically.
 
 ### Presets
 
-Four preset buttons default to 15, 25, 45 and 60 minutes. Each accepts a whole-minute value from 1 to 180. Click the pencil inside a preset to edit its value in place. Press Enter or click away to save a valid input, or Escape to cancel. Drag the preset value up/right to increase its minutes and down/left to decrease them.
+Four preset buttons default to 15, 25, 45 and 60 minutes. Each accepts a whole-minute value from 1 to 3,661. Click the pencil inside a preset to edit its value in place. Press Enter or click away to save a valid input, or Escape to cancel. Drag the preset value up/right to increase its minutes and down/left to decrease them.
 
 Editing a preset used by a running or partially paused countdown preserves that countdown's remaining time. To use the new preset immediately, select it. Selecting any preset replaces the current Timer block, and double-clicking starts the replacement.
 
 ### Main clock
 
-The main Timer clock shows large hours and minutes, with smaller seconds to their right. Seconds are hidden for a stopped whole-minute value and remain available in the inline editor. Opening the editor keeps the hours and minutes in the same position. Mode titles and taskbar previews use compact duration text. Custom durations range from `00:00:00` through `03:00:00`.
+The main Timer clock always shows hours, minutes and seconds at the same size, with small `H`, `m` and `s` labels beneath each field. All three fields remain visible when stopped or set to a whole-minute duration, and the inline editor uses the same layout. Mode titles and taskbar previews use compact duration text. Custom durations range from `00:00:00` through `60:60:60`. Each field accepts values from 00 to 60.
 
 - Tab moves between fields and Shift+Tab moves backwards.
-- Enter from hours advances to minutes. Enter from minutes or seconds saves the edited time.
+- Enter advances from hours to minutes to seconds. Enter from seconds saves the edited time.
 - Clicking away saves a valid edit, and Escape discards it.
 - Drag the displayed number fields up/right to increase their corresponding units, and down/left to decrease them. The value stops at zero or the maximum.
 
@@ -52,7 +52,7 @@ Reset is disabled while the displayed Timer is zero.
 
 ![Stopwatch with named and numbered lap records](screenshots/stopwatch.png)
 
-Press **START** to begin the stopwatch, or double-click the main clock. The stopwatch shows elapsed hours, minutes and seconds. **STOP** freezes the elapsed time and **RESUME** continues from it. **RESET** clears the stopwatch and all its lap records.
+Press **START** to begin the stopwatch, or double-click the main clock. The stopwatch shows elapsed hours, minutes and seconds, with small `H`, `m` and `s` labels. **STOP** freezes the elapsed time and **RESUME** continues from it. **RESET** clears the stopwatch and all its lap records.
 
 While the stopwatch is running, press **LAP** to record a time mark. Each lap has a stable number, a name, a split (elapsed time since the last recorded lap mark), and its total elapsed time since the run began. The first split measures from the beginning of the stopwatch. Stopped time does not count towards the elapsed time or the splits.
 
@@ -79,13 +79,13 @@ The Alarm provides two ways to set a one-off notification. The two options retai
 
 | Option | Meaning | Example |
 | --- | --- | --- |
-| **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `09:00`. | `21:30` schedules 9:30 PM. |
-| **IN EXACTLY** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30` schedules an alarm in 30 minutes. |
+| **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `09:00:00`. | `21:30:15` schedules 9:30:15 PM. |
+| **IN EXACTLY** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30:00` schedules an alarm in 30 minutes; `00:00:30` schedules one in 30 seconds. |
 
-Click an option, then click the main clock to edit its hours and minutes inline. Tab or Enter from the hours field advances to minutes, and Shift+Tab returns to hours. Enter from the minutes field sets an alarm. Click away to save a valid draft, or use Escape to cancel editing. You can also drag the hours and minutes up/right or down/left while the alarm is idle.
+Click an option, then click the main clock to edit its hours, minutes and seconds inline. Each field has a small `H`, `m` or `s` label. Tab or Enter advances to the next field, and Shift+Tab moves backwards. Enter from seconds sets an alarm. Click away to save a valid draft, or use Escape to cancel editing. You can also drag the hours, minutes and seconds up/right or down/left while the alarm is idle.
 
-- Time-of-day hours range from 00 to 23, and minutes range from 00 to 59. Dragging wraps across midnight. `00:00` is a valid midnight alarm.
-- Relative delays support a range of zero to 365 days. A zero delay can be saved but cannot arm an alarm. A valid nonzero delay is required to start it. The idle clock shows hours and minutes, with seconds included for zero and existing second-precision durations.
+- Time-of-day hours range from 00 to 23, and minutes and seconds range from 00 to 59. Dragging wraps across midnight. `00:00:00` is a valid midnight alarm.
+- Relative delays support a range from `00:00:00` through `60:60:60`. A zero delay can be saved but cannot arm an alarm. A valid nonzero delay is required to start it. The idle clock always shows hours, minutes and seconds, including zero seconds. Each field accepts values from 00 to 60.
 
 Press **SET ALARM**, double-click the main clock or its inline fields, or double-click the selected option to set the current alarm. When armed, the main clock counts down in hours, minutes and seconds. The line above it shows the remaining hours and minutes, rounded up (for example, `ALARM IN 00:30`). Invalid fields must be corrected before an alarm can be set.
 
@@ -144,7 +144,7 @@ The local data directory can be deleted separately to permanently remove setting
 | Problem | What to check |
 | --- | --- |
 | The window disappeared | It may have hidden in the tray. Click the green icon, including in the hidden-icons area, to restore it. Use **LOCK** if you want it to remain visible. |
-| Start or Set Alarm is unavailable | The relevant countdown or delay must have a positive duration, and invalid or active clock fields must be resolved. `00:00` remains valid for a time-of-day alarm at midnight. |
+| Start or Set Alarm is unavailable | The relevant countdown or delay must have a positive duration, and invalid or active clock fields must be resolved. `00:00:00` remains valid for a time-of-day alarm at midnight. |
 | A clock cannot be edited | Pause the Timer or cancel the alarm before editing its main clock. |
 | An alarm or Timer did not sound | Check that the app was running when the deadline arrived, sounds are enabled in its settings and Windows permits the notification and system sound. |
 | Resizing is unavailable | Enable **Unlock window resizing** and save configuration. |

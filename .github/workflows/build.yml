@@ -3,7 +3,6 @@ name: Windows build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -15,20 +14,32 @@ jobs:
     runs-on: windows-2022
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Validate version
         id: version
         shell: powershell
+        env:
+          PREVIOUS_COMMIT: ${{ github.event.before }}
         run: |
           $ErrorActionPreference = 'Stop'
           . .\tools\ProjectVersion.ps1
           $version = Get-NullHourVersion -RepositoryRoot $PWD.Path
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
-            throw "Tag $env:GITHUB_REF_NAME does not match VERSION $version."
+          $publish = 'false'
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+            $previous = $env:PREVIOUS_COMMIT
+            if ($previous -match '^[0-9a-f]{40}$' -and $previous -notmatch '^0{40}$') {
+              $changed = git diff --name-only $previous $env:GITHUB_SHA -- VERSION
+              if ($LASTEXITCODE -ne 0) { throw 'Could not compare release versions.' }
+              if ($changed) { $publish = 'true' }
+            }
           }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "publish=$publish" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Run tests
         shell: powershell
@@ -67,25 +78,48 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.publish == 'true'
     needs: build
     runs-on: ubuntu-latest
+    concurrency: null-hour-release-${{ needs.build.outputs.version }}
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+
       - uses: actions/download-artifact@v4
         with:
           name: null-hour-windows
           path: release
 
-      - name: Create draft release
+      - name: Tag and publish release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release create "$RELEASE_TAG" --verify-tag --draft \
-            --title "null:hour $VERSION" --generate-notes \
-            "release/NullHour-Setup-$VERSION-x64.exe" \
-            "release/NullHour-$VERSION-x64.exe" "release/SHA256SUMS.txt"
+          set -euo pipefail
+          tag="v$VERSION"
+          if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$tag"
+            tagged_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+            if [ "$tagged_commit" != "$GITHUB_SHA" ]; then
+              echo "Tag $tag already belongs to another commit." >&2
+              exit 1
+            fi
+          else
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
+
+          files=("release/NullHour-Setup-$VERSION-x64.exe" "release/NullHour-$VERSION-x64.exe" "release/SHA256SUMS.txt")
+          if release=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [ "$release" = true ]; then
+              gh release upload "$tag" "${files[@]}" --clobber
+              gh release edit "$tag" --draft=false
+            else
+              echo "Release $tag is already published."
+            fi
+          else
+            gh release create "$tag" --verify-tag --title "null:hour $VERSION" --generate-notes "${files[@]}"
+          fi

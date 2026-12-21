@@ -11,14 +11,13 @@ null:hour is a single Windows desktop process written in C# using .NET Framework
 | [`ThemeCatalog.cs`](../ThemeCatalog.cs) | Named color palettes and the default theme identifier. |
 | [`MainWindow.xaml`](../MainWindow.xaml) | The WPF window, reusable templates, mode selection, three page layouts, shared bottom controls and settings overlay. |
 | [`DesktopIntegration.cs`](../DesktopIntegration.cs) | Application identity, local data paths, Windows startup registration, legacy migration and monitor coordinate calculations. |
-| [`TaskbarMenuInput.cs`](../TaskbarMenuInput.cs) | Identifies the app's taskbar buttons through accessibility and routes their right-clicks to the custom menu. |
 | [`InstanceCoordinator.cs`](../InstanceCoordinator.cs) | Named mutexes and events for replacing a running instance safely. |
 | [`app.manifest`](../app.manifest) | Execution privilege, Windows compatibility and DPI-awareness settings. |
 | [`assets/null-hour.ico`](../assets/null-hour.ico) | Embedded application icon. |
 | [`tools/generate_icon.py`](../tools/generate_icon.py) | Original pixel icon generator using the Python standard library. |
 | [`build.ps1`](../build.ps1), [`Start NullHour.cmd`](../Start%20NullHour.cmd) | Compile the executable and optionally build before launching. |
 | [`build-installer.ps1`](../build-installer.ps1), [`installer/NullHour.iss`](../installer/NullHour.iss) | Package the versioned executable as a per-user Windows installer and portable download. |
-| [`VERSION`](../VERSION), [`.github/workflows/build.yml`](../.github/workflows/build.yml) | Release version and automated Windows build, tests and draft releases. |
+| [`VERSION`](../VERSION), [`bump-version.ps1`](../bump-version.ps1), [`.github/workflows/build.yml`](../.github/workflows/build.yml) | Release version, version increments and automated Windows builds, tests and publishing. |
 | [`test.ps1`](../test.ps1), [`tests/`](../tests/) | Compile and run timing, persistence, instance handoff and WPF interaction tests. |
 
 ## Application lifecycle
@@ -44,9 +43,8 @@ flowchart TD
 
 The WPF application uses `ShutdownMode.OnExplicitShutdown`. Hiding or minimizing the window does not end the dispatcher. User actions are handled on the dispatcher thread, and the engine is updated and rendered on that same thread. A 200 ms `DispatcherTimer` checks interprocess commands, evaluates the Timer and Alarm deadlines, updates the displays, saves approximately every 10 seconds, and runs the optional visual effect. User actions that change clock data and settings also save directly.
 
-`TaskbarMenuInput` runs a low-level mouse hook on a dedicated message-loop thread and discovers taskbar button geometry on a separate worker. The classic taskbar uses Microsoft Active Accessibility. The newer taskbar has a UI Automation fallback. Only exact app labels or app labels followed by a window-count suffix qualify. The input callback checks the button's bounds, taskbar root, cache age and Shift state before capturing a right-click. Discovery verifies the target again before posting the menu request to WPF. A changed target replays the original click when the pointer is still in place. Other input passes through. Shift bypasses the replacement for access to the Windows menu. The hook is removed when the app exits.
 
-The taskbar and notification-area menus use the same menu factory, `TaskbarMenuRenderer`, current color resources and live phosphor intensity. Both provide the same actions, mode shortcuts and Reload. Lock is the only checked item. Lock toggles retain either menu, while other commands and ordinary outside clicks dismiss it. The app does not change Windows' appearance settings or Explorer files.
+The notification-area menu uses `TrayMenuRenderer`, current color resources and live phosphor intensity. It provides actions, mode shortcuts and Reload. Lock is the only checked item. Toggling Lock keeps the menu open, while other commands and ordinary outside clicks dismiss it. Windows handles the taskbar button’s context menu.
 
 Reload finishes inline edits, saves the engine and launches the same executable. The existing instance coordinator requests a graceful saved-state handoff. A failed launch leaves the original app running. Hidden or minimized windows reload minimized.
 
@@ -64,7 +62,7 @@ The timing engine is a serializable model with no WPF dependency. Its transition
 
 ### Countdown Timer
 
-The Timer supports zero through 10,800 seconds (three hours). A preset stores a whole-minute value between 1 and 180. Selecting a preset or setting a different custom duration resets the countdown to the chosen duration. The Timer runs independently of the selected view.
+The Timer supports zero through 219,660 seconds (`60:60:60`). A preset stores a whole-minute value between 1 and 3,661. Selecting a preset or setting a different custom duration resets the countdown to the chosen duration. The Timer runs independently of the selected view.
 
 Starting computes `Deadline = now + Remaining`. Each `Tick(now)` derives remaining seconds from the deadline and stops the Timer when it reaches zero. The transition returns a Boolean completion result once, which the controller turns into a notification. Pausing captures exact remaining and elapsed time. Resuming establishes a new deadline from the remaining time. Zero-length drafts cannot start. A previously completed nonzero block can be started again.
 
@@ -72,7 +70,7 @@ The engine's `ResetTimer()` returns the Timer to its configured duration. The de
 
 `EditPreset` updates a ready block when the edited preset is selected. If that block is in progress, its running state and deadline are retained and the preset is deselected. Explicitly selecting or double-clicking a preset starts a new block at its configured length.
 
-The display rounds remaining time upward to whole seconds and uses `MM:SS` below one hour and `HH:MM:SS` otherwise. The progress bar is 24 text cells, derived from the proportion elapsed relative to the configured duration.
+The main display rounds remaining time upward to whole seconds and always uses `HH:MM:SS`, with small `H`, `m` and `s` labels. Inline Timer and Alarm editors expose all three fields. Timer mode titles and taskbar previews use `MM:SS` below one hour and `HH:MM:SS` otherwise. The progress bar is 24 text cells, derived from the proportion elapsed relative to the configured duration.
 
 ### Stopwatch and lap records
 
@@ -91,7 +89,7 @@ Lap export is a UTF-8 `.txt` file written by `Desktop.SaveSession`, with the loc
 
 ### Alarm
 
-Only one alarm can be armed. Clock-time and delay input drafts are stored independently in `Settings.AlarmClockSeconds` (seconds after local midnight) and `Settings.AlarmDelaySeconds` (relative seconds, up to 365 days).
+Only one alarm can be armed. Clock-time and delay input drafts are stored independently in `Settings.AlarmClockSeconds` (seconds after local midnight) and `Settings.AlarmDelaySeconds` (relative seconds, up to `60:60:60`).
 
 The controller converts the input to an absolute deadline. For **AT A TIME**, it combines today's local date with the selected time, advances a day when the time has passed and converts the target to UTC. The **IN EXACTLY** option adds its positive delay to the current UTC time. `SetAlarm` records the resulting deadline, initial duration and kind (`clock` or `delay`). A zero-length relative delay cannot arm, while local midnight is valid in clock mode.
 
@@ -111,7 +109,7 @@ The design uses Consolas, black backgrounds (`#000000`), green text and borders,
 
 Drag gestures use the initial value and pointer position, with a four-unit movement threshold. Horizontal and vertical displacement contribute to a single signed distance (right and up add, left and down subtract). The global sensitivity scales this distance by `DragSensitivity / 30`, truncating toward zero to obtain integer steps. A change of direction preserves partial steps, and returning to the starting point restores the original value. Timer and Alarm fields use their corresponding time units, and presets adjust in minutes. Double-click actions share the same controls as selection and drag, with completed drags excluded from double-click shortcuts.
 
-`Desktop.Render` refreshes all clock strings, button labels and availability, progress bars, mode titles, and taskbar/tray descriptions. It leaves active inline fields alone. The visible page determines the dynamic tray icon and thumbnail start/pause action. The tooltip text lists every currently running service, regardless of the visible page, or the brand alone when idle. Stopwatch and Timer share a thumbnail start/pause button, and the tray menu also offers a Timer reset.
+`Desktop.Render` refreshes all clock strings, button labels and availability, progress bars, mode titles, and taskbar/tray descriptions. It leaves active inline fields alone. The visible page determines the dynamic tray icon and thumbnail start/pause action. The tooltip text lists every currently running service, regardless of the visible page, or the brand alone when idle. Stopwatch and Timer share a thumbnail start/pause button.
 
 ## Windows integration
 

@@ -99,9 +99,9 @@
     <Style x:Key="PresetInputStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
       <Setter Property="FontSize" Value="11" /><Setter Property="Padding" Value="0" />
       <Setter Property="BorderThickness" Value="0" /><Setter Property="TextAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="MaxLength" Value="3" />
+      <Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="MaxLength" Value="4" />
       <Setter Property="Background" Value="Transparent" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="ToolTip" Value="Minutes, 1–180. Enter saves, Escape cancels." />
+      <Setter Property="ToolTip" Value="Minutes, 1–3661. Enter saves, Escape cancels." />
     </Style>
     <Style x:Key="ClockButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
@@ -125,6 +125,10 @@
       <Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    </Style>
+    <Style x:Key="ClockUnitStyle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="9" /><Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="Height" Value="11" />
     </Style>
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource Green}" /><Setter Property="Margin" Value="0,8" />
@@ -274,28 +278,40 @@
             <Grid Height="88">
               <Button x:Name="TimerClockButton" Style="{StaticResource ClockButtonStyle}" HorizontalAlignment="Center"
                       ToolTip="Click to edit the Timer clock" AutomationProperties.Name="Edit Timer clock">
-                <!-- Keep hours and minutes centered, with optional seconds beside them. -->
-                <Button.RenderTransform><TranslateTransform X="29.4" /></Button.RenderTransform>
-                <StackPanel Orientation="Horizontal" Height="88">
-                <Grid Width="176">
-                  <TextBlock x:Name="GlitchText" Text="00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Glitch}" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="336"><Grid>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="11" /></Grid.RowDefinitions>
+                  <TextBlock x:Name="GlitchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource Glitch}" Opacity="0" RenderTransformOrigin="0.5,0.5">
                     <TextBlock.RenderTransform><TranslateTransform X="4" Y="-2" /></TextBlock.RenderTransform>
                   </TextBlock>
-                  <TextBlock x:Name="TimerText" Text="00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <TextBlock x:Name="TimerText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
                     <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
                   </TextBlock>
-                </Grid>
-                <TextBlock x:Name="TimerSecondsText" Text=":00" FontSize="32" FontWeight="Bold" Width="52.8" Margin="6,0,0,14" VerticalAlignment="Bottom" Visibility="Hidden" />
-                </StackPanel>
+                  <Grid x:Name="TimerClockUnits" Grid.Row="1" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="H" Style="{StaticResource ClockUnitStyle}" />
+                    <TextBlock Grid.Column="2" Text="m" Style="{StaticResource ClockUnitStyle}" />
+                    <TextBlock Grid.Column="4" Text="s" Style="{StaticResource ClockUnitStyle}" />
+                  </Grid>
+                </Grid></Viewbox>
               </Button>
-              <StackPanel x:Name="TimerClockEditor" Height="88" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <StackPanel.RenderTransform><TranslateTransform X="29.4" /></StackPanel.RenderTransform>
-                <TextBox x:Name="TimerHoursInput" Width="70.4" VerticalAlignment="Center" Style="{StaticResource ClockFieldStyle}" ToolTip="Hours" AutomationProperties.Name="Timer hours" />
-                <TextBlock Text=":" Width="35.2" FontSize="64" FontWeight="Bold" VerticalAlignment="Center" />
-                <TextBox x:Name="TimerMinutesInput" Width="70.4" VerticalAlignment="Center" Style="{StaticResource ClockFieldStyle}" ToolTip="Minutes" AutomationProperties.Name="Timer minutes" />
-                <TextBlock Text=":" Width="17.6" FontSize="32" FontWeight="Bold" Margin="6,0,0,14" VerticalAlignment="Bottom" />
-                <TextBox x:Name="TimerSecondsInput" Width="35.2" FontSize="32" Margin="0,0,0,14" VerticalAlignment="Bottom" Style="{StaticResource ClockFieldStyle}" ToolTip="Seconds (optional)" AutomationProperties.Name="Timer seconds" />
-              </StackPanel>
+              <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="336" HorizontalAlignment="Center">
+                <StackPanel x:Name="TimerClockEditor" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <StackPanel>
+                    <TextBox x:Name="TimerHoursInput" Width="70.4" Style="{StaticResource ClockFieldStyle}" ToolTip="Hours" AutomationProperties.Name="Timer hours" />
+                    <TextBlock Text="H" Style="{StaticResource ClockUnitStyle}" />
+                  </StackPanel>
+                  <TextBlock Text=":" Width="35.2" FontSize="64" FontWeight="Bold" />
+                  <StackPanel>
+                    <TextBox x:Name="TimerMinutesInput" Width="70.4" Style="{StaticResource ClockFieldStyle}" ToolTip="Minutes" AutomationProperties.Name="Timer minutes" />
+                    <TextBlock Text="m" Style="{StaticResource ClockUnitStyle}" />
+                  </StackPanel>
+                  <TextBlock Text=":" Width="35.2" FontSize="64" FontWeight="Bold" />
+                  <StackPanel>
+                    <TextBox x:Name="TimerSecondsInput" Width="70.4" Style="{StaticResource ClockFieldStyle}" ToolTip="Seconds" AutomationProperties.Name="Timer seconds" />
+                    <TextBlock Text="s" Style="{StaticResource ClockUnitStyle}" />
+                  </StackPanel>
+                </StackPanel>
+              </Viewbox>
             </Grid>
             <Grid Height="24">
               <TextBlock x:Name="TimerProgress" Text="[░░░░░░░░░░░░░░░░░░░░░░░░]" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource Progress}" Margin="0,6,0,0" />
@@ -310,14 +326,21 @@
             <TextBlock Text="STOPWATCH / ELAPSED" FontSize="10" Height="18" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" />
             <Grid Height="88">
               <Button x:Name="StopwatchClockButton" Style="{StaticResource ClockButtonStyle}" ToolTip="Double-click to start or resume" AutomationProperties.Name="Stopwatch clock">
-              <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center"><Grid>
-              <TextBlock x:Name="StopwatchGlitchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource Glitch}" Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <TextBlock.RenderTransform><TranslateTransform X="4" Y="-2" /></TextBlock.RenderTransform>
-              </TextBlock>
-              <TextBlock x:Name="StopwatchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
-                <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
-              </TextBlock>
-              </Grid></Viewbox>
+                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="336" HorizontalAlignment="Center"><Grid>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="11" /></Grid.RowDefinitions>
+                  <TextBlock x:Name="StopwatchGlitchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{DynamicResource Glitch}" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock.RenderTransform><TranslateTransform X="4" Y="-2" /></TextBlock.RenderTransform>
+                  </TextBlock>
+                  <TextBlock x:Name="StopwatchText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
+                    <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.23" /></TextBlock.Effect>
+                  </TextBlock>
+                  <Grid x:Name="StopwatchClockUnits" Grid.Row="1" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="H" Style="{StaticResource ClockUnitStyle}" />
+                    <TextBlock Grid.Column="2" Text="m" Style="{StaticResource ClockUnitStyle}" />
+                    <TextBlock Grid.Column="4" Text="s" Style="{StaticResource ClockUnitStyle}" />
+                  </Grid>
+                </Grid></Viewbox>
               </Button>
             </Grid>
             <Border Height="24" />
@@ -334,15 +357,37 @@
             <Grid Height="88">
               <Button x:Name="AlarmClockButton" Style="{StaticResource ClockButtonStyle}" HorizontalAlignment="Center"
                       ToolTip="Click to edit the alarm" AutomationProperties.Name="Edit alarm clock">
-                <TextBlock x:Name="AlarmClockText" Text="09:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
-                  <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="20" ShadowDepth="0" Opacity="0.2" /></TextBlock.Effect>
-                </TextBlock>
+                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="336"><Grid>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="11" /></Grid.RowDefinitions>
+                  <TextBlock x:Name="AlarmClockText" Text="09:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
+                    <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="20" ShadowDepth="0" Opacity="0.2" /></TextBlock.Effect>
+                  </TextBlock>
+                  <Grid x:Name="AlarmClockUnits" Grid.Row="1" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="H" Style="{StaticResource ClockUnitStyle}" />
+                    <TextBlock Grid.Column="2" Text="m" Style="{StaticResource ClockUnitStyle}" />
+                    <TextBlock Grid.Column="4" Text="s" Style="{StaticResource ClockUnitStyle}" />
+                  </Grid>
+                </Grid></Viewbox>
               </Button>
-              <StackPanel x:Name="AlarmClockEditor" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBox x:Name="AlarmHoursInput" Style="{StaticResource ClockFieldStyle}" MaxLength="4" ToolTip="Hours" AutomationProperties.Name="Alarm hours" />
-                <TextBlock Text=":" FontSize="64" FontWeight="Bold" />
-                <TextBox x:Name="AlarmMinutesInput" Style="{StaticResource ClockFieldStyle}" ToolTip="Minutes" AutomationProperties.Name="Alarm minutes" />
-              </StackPanel>
+              <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="336" HorizontalAlignment="Center">
+                <StackPanel x:Name="AlarmClockEditor" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <StackPanel>
+                    <TextBox x:Name="AlarmHoursInput" Width="70.4" Style="{StaticResource ClockFieldStyle}" ToolTip="Hours" AutomationProperties.Name="Alarm hours" />
+                    <TextBlock Text="H" Style="{StaticResource ClockUnitStyle}" />
+                  </StackPanel>
+                  <TextBlock Text=":" Width="35.2" FontSize="64" FontWeight="Bold" />
+                  <StackPanel>
+                    <TextBox x:Name="AlarmMinutesInput" Width="70.4" Style="{StaticResource ClockFieldStyle}" ToolTip="Minutes" AutomationProperties.Name="Alarm minutes" />
+                    <TextBlock Text="m" Style="{StaticResource ClockUnitStyle}" />
+                  </StackPanel>
+                  <TextBlock Text=":" Width="35.2" FontSize="64" FontWeight="Bold" />
+                  <StackPanel>
+                    <TextBox x:Name="AlarmSecondsInput" Width="70.4" Style="{StaticResource ClockFieldStyle}" ToolTip="Seconds" AutomationProperties.Name="Alarm seconds" />
+                    <TextBlock Text="s" Style="{StaticResource ClockUnitStyle}" />
+                  </StackPanel>
+                </StackPanel>
+              </Viewbox>
             </Grid>
             <Grid Height="24">
               <TextBlock x:Name="AlarmProgress" Text="[░░░░░░░░░░░░░░░░░░░░░░░░]" FontSize="12" Foreground="{DynamicResource Progress}" HorizontalAlignment="Center" Margin="0,6,0,0" />
@@ -427,7 +472,11 @@
                 </ComboBox>
               </StackPanel>
               <CheckBox x:Name="StartupCheck" Content="Start minimized with Windows" Style="{StaticResource ConfigCheckStyle}" />
-              <CheckBox x:Name="WindowSizeCheck" Content="Unlock window resizing" Style="{StaticResource ConfigCheckStyle}" />
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <CheckBox x:Name="WindowSizeCheck" Content="Unlock window resizing" Style="{StaticResource ConfigCheckStyle}" />
+                <Button x:Name="ResetWindowSizeButton" Grid.Column="1" Content="Reset size" AutomationProperties.Name="Reset window size" ToolTip="Restore the default window dimensions" Padding="8,3" Margin="8,0,0,6" FontSize="10" />
+              </Grid>
               <CheckBox x:Name="SoundCheck" Content="Timer and alarm sounds" Style="{StaticResource ConfigCheckStyle}" />
               <CheckBox x:Name="EffectsCheck" Content="Glow + subtle glitch" Style="{StaticResource ConfigCheckStyle}" />
               <StackPanel Margin="0,10,0,0">

@@ -123,7 +123,9 @@ class TimerTests {
             timer.SetDuration(0);
             Check(timer.Settings.DurationMinutes == 0 && timer.Remaining == 0, "Duration may be zero");
             timer.SetDuration(500);
-            Check(timer.Settings.DurationMinutes == 180, "Duration upper bound is 180 minutes");
+            Check(timer.Settings.DurationMinutes == 500, "Durations above three hours are accepted");
+            timer.SetDuration(int.MaxValue);
+            Check(timer.Settings.DurationMinutes == 3661 && timer.Duration == 219660, "Duration upper bound is 60:60:60");
             timer.Settings.DurationMinutes = -1;
             timer.Settings.Validate();
             Check(timer.Settings.DurationMinutes == 0, "Corrupt durations have safe defaults");
@@ -143,17 +145,26 @@ class TimerTests {
             Check(TimerEngine.TryParseTimerClock(" 25 ", out parsed) && parsed == 1500, "Whole minutes parse");
             Check(TimerEngine.TryParseTimerClock("1:09", out parsed) && parsed == 69, "Minute and second input parses");
             Check(TimerEngine.TryParseTimerClock("0:01", out parsed) && parsed == 1, "One second is accepted");
-            Check(TimerEngine.TryParseTimerClock("180:00", out parsed) && parsed == 10800, "Maximum duration is accepted");
-            Check(TimerEngine.TryParseTimerClock("0:00", out parsed) && parsed == 0 && !TimerEngine.TryParseTimerClock("180:01", out parsed), "Zero parses and out-of-range clocks are rejected");
-            Check(!TimerEngine.TryParseTimerClock("1:60", out parsed) && !TimerEngine.TryParseTimerClock("1:2", out parsed) &&
+            Check(TimerEngine.TryParseTimerClock("3661:00", out parsed) && parsed == 219660 &&
+                TimerEngine.TryParseTimerClock("60:60:60", out parsed) && parsed == 219660, "Maximum duration is accepted");
+            Check(TimerEngine.TryParseTimerClock("0:00", out parsed) && parsed == 0 && !TimerEngine.TryParseTimerClock("3661:01", out parsed), "Zero parses and out-of-range clocks are rejected");
+            Check(TimerEngine.TryParseTimerClock("1:60", out parsed) && parsed == 120, "Sixty seconds are accepted");
+            Check(!TimerEngine.TryParseTimerClock("1:61", out parsed) && !TimerEngine.TryParseTimerClock("1:2", out parsed) &&
                 !TimerEngine.TryParseTimerClock("-1", out parsed) && !TimerEngine.TryParseTimerClock("abc", out parsed), "Malformed clocks are rejected");
             Check(TimerEngine.FormatTimerClock(10800) == "03:00:00" && TimerEngine.FormatTimerClock(69) == "01:09" &&
                 TimerEngine.FormatTimerClock(1) == "00:01", "Clock formatting omits zero hours");
             Check(TimerEngine.TryParseTimeFields("01", "02", "03", out parsed) && parsed == 3723, "Separate fields combine without losing seconds");
+            Check(TimerEngine.TryParseTimeFields("60", "60", "60", out parsed) && parsed == 219660 &&
+                TimerEngine.FormatTimerClock(parsed) == "60:60:60", "Maximum duration round-trips through the clock fields");
+            Check(TimerEngine.TryParseTimeFields("00", "60", "60", out parsed) && parsed == 3660, "Sixty minutes and seconds carry into larger units");
             Check(!TimerEngine.TryParseTimeFields("-1", "00", "00", out parsed) &&
-                !TimerEngine.TryParseTimeFields("00", "60", "00", out parsed) &&
-                !TimerEngine.TryParseTimeFields("00", "00", "60", out parsed) &&
+                !TimerEngine.TryParseTimeFields("61", "00", "00", out parsed) &&
+                !TimerEngine.TryParseTimeFields("00", "61", "00", out parsed) &&
+                !TimerEngine.TryParseTimeFields("00", "00", "61", out parsed) &&
                 !TimerEngine.TryParseTimeFields("", "00", "00", out parsed), "Invalid separated fields are rejected");
+            Check(!TimerEngine.TryParseTimeFields("24", "00", "00", out parsed, true) &&
+                !TimerEngine.TryParseTimeFields("00", "60", "00", out parsed, true) &&
+                !TimerEngine.TryParseTimeFields("00", "00", "60", out parsed, true), "Time-of-day fields retain their clock limits");
             var clockTimer = new TimerEngine();
             Check(clockTimer.SetTimerClock(90) && clockTimer.Duration == 90 && clockTimer.Remaining == 90 &&
                 clockTimer.Settings.SelectedPreset == -1, "Custom clock sets a precise block");
@@ -172,6 +183,13 @@ class TimerTests {
                 Check(restored.Duration == 75 && restored.Remaining == 75 && restored.Settings.SelectedPreset == -1, "Custom seconds survive saved-state normalization");
             }
             Check(clockTimer.SetTimerClock(1500) && clockTimer.Settings.SelectedPreset == 1, "A matching whole-minute clock selects its preset");
+            Check(clockTimer.SetTimerClock(TimerEngine.MaxTimerSeconds) && !clockTimer.SetTimerClock(TimerEngine.MaxTimerSeconds + 1), "Timer accepts the new maximum and rejects larger durations");
+            using (var stream = new MemoryStream()) {
+                var serializer = new DataContractJsonSerializer(typeof(TimerEngine));
+                serializer.WriteObject(stream, clockTimer); stream.Position = 0;
+                var restored = (TimerEngine)serializer.ReadObject(stream); restored.Normalize();
+                Check(restored.Duration == 219660 && restored.Remaining == 219660 && restored.Settings.DurationMinutes == 3661, "Maximum timer duration survives saved-state normalization");
+            }
 
             var presetTimer = new TimerEngine();
             presetTimer.SelectPreset(1);
@@ -222,26 +240,36 @@ class TimerTests {
             Check(TimerEngine.TryParseAlarmTime("12:00 PM", out alarmSeconds) && alarmSeconds == 43200, "Noon parses");
             Check(TimerEngine.TryParseAlarmTime("9:30pm", out alarmSeconds) && alarmSeconds == 77400, "Compact PM time parses");
             Check(TimerEngine.TryParseAlarmTime("00:00", out alarmSeconds) && alarmSeconds == 0 &&
-                TimerEngine.FormatAlarmTime(alarmSeconds) == "00:00", "Midnight uses two-digit hours and minutes");
+                TimerEngine.FormatAlarmTime(alarmSeconds) == "00:00:00", "Midnight shows hours, minutes, and seconds");
             Check(TimerEngine.TryParseAlarmTime("21:30", out alarmSeconds) && alarmSeconds == 77400 &&
-                TimerEngine.FormatAlarmTime(alarmSeconds) == "21:30" && TimerEngine.FormatAlarmTime(9 * 3600) == "09:00", "Clock times use HH:mm");
+                TimerEngine.FormatAlarmTime(alarmSeconds) == "21:30:00" && TimerEngine.FormatAlarmTime(9 * 3600) == "09:00:00", "Clock times use HH:mm:ss");
             Check(TimerEngine.TryParseAlarmTime("23:59", out alarmSeconds) && alarmSeconds == 86340 &&
                 !TimerEngine.TryParseAlarmTime("24:00", out alarmSeconds) && !TimerEngine.TryParseAlarmTime("12:60", out alarmSeconds), "Clock bounds are validated");
             Check(TimerEngine.TryParseAlarmTime("9:30:15 AM", out alarmSeconds) && alarmSeconds == 34215 &&
-                TimerEngine.FormatAlarmTime(alarmSeconds) == "09:30", "Legacy clock seconds remain accepted");
+                TimerEngine.FormatAlarmTime(alarmSeconds) == "09:30:15", "Legacy clock seconds remain accepted");
             Check(!TimerEngine.TryParseAlarmTime("13:30 PM", out alarmSeconds) &&
                 !TimerEngine.TryParseAlarmTime("25:30", out alarmSeconds), "Invalid clock times are rejected");
             Check(TimerEngine.TryParseAlarmDelay("30", out alarmSeconds) && alarmSeconds == 1800, "Bare alarm delay values are minutes");
             Check(TimerEngine.TryParseAlarmDelay("0:30", out alarmSeconds) && alarmSeconds == 1800, "Alarm delays use hours and minutes");
             Check(TimerEngine.TryParseAlarmDelay("01:30:00", out alarmSeconds) && alarmSeconds == 5400 &&
-                TimerEngine.FormatAlarmDelay(alarmSeconds) == "01:30", "Whole-minute delays show hours and minutes");
+                TimerEngine.FormatAlarmDelay(alarmSeconds) == "01:30:00", "Whole-minute delays retain seconds");
             Check(TimerEngine.TryParseAlarmDelay("00:00:30", out alarmSeconds) && alarmSeconds == 30 &&
                 TimerEngine.FormatAlarmDelay(alarmSeconds) == "00:00:30", "Second-precision alarm delays remain available");
-            Check(TimerEngine.TryParseAlarmDelay("8760:00:00", out alarmSeconds) && alarmSeconds == TimerEngine.MaxAlarmDelaySeconds, "Maximum alarm delay parses");
+            Check(TimerEngine.TryParseAlarmDelay("60:60:60", out alarmSeconds) && alarmSeconds == 219660 &&
+                TimerEngine.FormatAlarmDelay(alarmSeconds) == "60:60:60", "Maximum alarm delay parses and displays");
             Check(TimerEngine.TryParseAlarmDelay("00:00:00", out alarmSeconds) && alarmSeconds == 0 &&
                 TimerEngine.FormatAlarmDelay(alarmSeconds) == "00:00:00", "Zero delay drafts parse and display as hours, minutes, and seconds");
-            Check(!TimerEngine.TryParseAlarmDelay("1:60", out alarmSeconds) &&
-                !TimerEngine.TryParseAlarmDelay("8760:00:01", out alarmSeconds), "Invalid alarm delays are rejected");
+            Check(TimerEngine.TryParseAlarmDelay("1:60", out alarmSeconds) && alarmSeconds == 7200, "Sixty alarm minutes are accepted");
+            Check(!TimerEngine.TryParseAlarmDelay("1:61", out alarmSeconds) &&
+                !TimerEngine.TryParseAlarmDelay("61:00:00", out alarmSeconds), "Invalid alarm delays are rejected");
+            timer.SetAlarm(now.AddSeconds(TimerEngine.MaxAlarmDelaySeconds + 1), "delay", now);
+            Check(!timer.AlarmArmed, "A relative alarm cannot be armed beyond the maximum");
+            timer.SetAlarm(now.AddSeconds(TimerEngine.MaxAlarmDelaySeconds), "delay", now);
+            Check(timer.AlarmArmed && timer.AlarmDuration == 219660, "A maximum relative alarm can be armed");
+            timer.CancelAlarm();
+            var oldAlarm = new Settings { AlarmDelaySeconds = 365 * 86400 };
+            oldAlarm.Validate();
+            Check(oldAlarm.AlarmDelaySeconds == TimerEngine.MaxAlarmDelaySeconds, "A saved alarm delay above the new bound is clamped");
             var alarmSettings = new Settings { AlarmClockSeconds = 0, AlarmDelaySeconds = 45, AlarmEntryMode = "delay", DragSensitivity = 8, StartupMode = "alarm" };
             Check(!alarmSettings.WindowSizeUnlocked && alarmSettings.WindowWidth == 380 && alarmSettings.WindowHeight == 510,
                 "Window sizing is locked at the minimum width by default");
@@ -317,16 +345,18 @@ class TimerTests {
             Check(adjustable.AdjustTimerClock(1500, true, 0) && adjustable.Remaining == 1500, "Dragging back to the origin restores the initial time");
             adjustable.AdjustTimerClock(1, false, -100); Check(adjustable.Remaining == 0, "Timer dragging stops at zero");
             adjustable.Normalize(); Check(adjustable.Duration == 0 && adjustable.Remaining == 0 && !adjustable.Running, "Zero survives normalization");
-            adjustable.AdjustTimerClock(10800, true, int.MaxValue); Check(adjustable.Remaining == 10800, "Timer dragging respects the maximum");
+            adjustable.AdjustTimerClock(10800, true, int.MaxValue); Check(adjustable.Remaining == TimerEngine.MaxTimerSeconds, "Timer dragging respects the maximum");
             adjustable.Toggle(now); Check(!adjustable.AdjustTimerClock(1500, true, 1) && adjustable.Running, "Running timers reject dragging");
-            Check(adjustable.AdjustAlarmClock(0, false, -1, true) && adjustable.Settings.AlarmClockSeconds == 86340, "Alarm minute dragging wraps across midnight");
-            Check(adjustable.AdjustAlarmClock(23 * 3600, true, 1, true) && adjustable.Settings.AlarmClockSeconds == 0, "Alarm hour dragging wraps across midnight");
-            Check(adjustable.AdjustAlarmClock(1800, true, 1, false) && adjustable.Settings.AlarmDelaySeconds == 5400, "Relative alarms can be dragged by hours");
-            Check(adjustable.AdjustAlarmClock(1800, false, -5, false) && adjustable.Settings.AlarmDelaySeconds == 1500, "Relative alarms can be dragged by minutes");
-            adjustable.AdjustAlarmClock(1, false, -1, false); Check(adjustable.Settings.AlarmDelaySeconds == 0, "Delay dragging can reach zero");
-            adjustable.AdjustAlarmClock(1800, true, int.MaxValue, false); Check(adjustable.Settings.AlarmDelaySeconds == TimerEngine.MaxAlarmDelaySeconds, "Delay dragging respects the maximum");
+            Check(adjustable.AdjustAlarmClock(0, 1, -1, true) && adjustable.Settings.AlarmClockSeconds == 86340, "Alarm minute dragging wraps across midnight");
+            Check(adjustable.AdjustAlarmClock(23 * 3600, 0, 1, true) && adjustable.Settings.AlarmClockSeconds == 0, "Alarm hour dragging wraps across midnight");
+            Check(adjustable.AdjustAlarmClock(1800, 0, 1, false) && adjustable.Settings.AlarmDelaySeconds == 5400, "Relative alarms can be dragged by hours");
+            Check(adjustable.AdjustAlarmClock(1800, 1, -5, false) && adjustable.Settings.AlarmDelaySeconds == 1500, "Relative alarms can be dragged by minutes");
+            Check(adjustable.AdjustAlarmClock(59, 2, 1, false) && adjustable.Settings.AlarmDelaySeconds == 60, "Dragging alarm seconds carries into minutes");
+            Check(adjustable.AdjustAlarmClock(0, 2, -1, true) && adjustable.Settings.AlarmClockSeconds == 86399, "Alarm second dragging wraps across midnight");
+            adjustable.AdjustAlarmClock(1, 1, -1, false); Check(adjustable.Settings.AlarmDelaySeconds == 0, "Delay dragging can reach zero");
+            adjustable.AdjustAlarmClock(1800, 0, int.MaxValue, false); Check(adjustable.Settings.AlarmDelaySeconds == TimerEngine.MaxAlarmDelaySeconds, "Delay dragging respects the maximum");
             adjustable.SetAlarm(now.AddMinutes(2), "clock", now);
-            Check(!adjustable.AdjustAlarmClock(0, true, 1, true) && adjustable.AlarmArmed, "Armed alarms reject dragging");
+            Check(!adjustable.AdjustAlarmClock(0, 0, 1, true) && adjustable.AlarmArmed, "Armed alarms reject dragging");
             var routing = new TimerEngine { Mode = "alarm" };
             Check(routing.PreferredMode(now) == "timer", "An idle app opens Timer instead of the last viewed page");
             foreach (string mode in new[] { "timer", "stopwatch", "alarm" }) {

@@ -35,9 +35,9 @@ namespace NullHour {
         }
     }
 
-    sealed class TaskbarMenuRenderer : Forms.ToolStripRenderer {
+    sealed class TrayMenuRenderer : Forms.ToolStripRenderer {
         readonly Func<string, Drawing.Color> color;
-        public TaskbarMenuRenderer(Func<string, Drawing.Color> color) { this.color = color; }
+        public TrayMenuRenderer(Func<string, Drawing.Color> color) { this.color = color; }
         protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e) {
             using (var brush = new Drawing.SolidBrush(Drawing.Color.Black)) e.Graphics.FillRectangle(brush, e.AffectedBounds);
         }
@@ -76,8 +76,6 @@ namespace NullHour {
         TimerEngine engine;
         Window window;
         Forms.NotifyIcon tray;
-        Forms.ContextMenuStrip taskbarMenu;
-        TaskbarMenuInput taskbarInput;
         DispatcherTimer timer;
         IntPtr handle;
         bool quitting, loading, firstHide = true, applyingWindowSizing, windowSizeChanged;
@@ -128,7 +126,6 @@ namespace NullHour {
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
-        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         public Desktop(EventWaitHandle signal, EventWaitHandle shutdown, bool startup)
             : this(signal, startup, AppIdentity.StateDirectory) { this.shutdown = shutdown; }
         internal Desktop(EventWaitHandle signal, bool startup, string directory) {
@@ -192,13 +189,6 @@ namespace NullHour {
                 source = HwndSource.FromHwnd(handle);
                 source.AddHook(Hook);
                 CreateTaskbar();
-                taskbarMenu = CreateTaskbarMenu();
-                taskbarInput = new TaskbarMenuInput(delegate(Drawing.Point point) {
-                    window.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate { ShowTaskbarMenu(point); }));
-                }, delegate(string message) {
-                    window.Dispatcher.BeginInvoke(new Action(delegate { SetStatus(message); }));
-                });
-                taskbarInput.Start();
             };
             window.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
                 FinishClockDrag();
@@ -210,8 +200,6 @@ namespace NullHour {
                 if (!quitting && !window.Topmost && window.IsVisible && !IsTaskbarUnderPointer()) Hide();
             };
             window.Closed += delegate {
-                if (taskbarInput != null) taskbarInput.Dispose();
-                if (taskbarMenu != null) taskbarMenu.Dispose();
                 timer.Stop(); Save();
                 if (source != null) source.RemoveHook(Hook);
                 tray.Visible = false;
@@ -351,11 +339,11 @@ namespace NullHour {
         void QuickSetAlarm() {
             if (engine.AlarmArmed || !FinishAlarmClockEdit(true, true)) return;
             int seconds = alarmInputMode == "clock" ? engine.Settings.AlarmClockSeconds : engine.Settings.AlarmDelaySeconds;
-            if (seconds > 0 && (alarmInputMode != "clock" || seconds / 60 > 0)) SetAlarm();
+            if (seconds > 0) SetAlarm();
         }
         TextBox[] ClockFields(bool alarm) {
             string prefix = alarm ? "Alarm" : "Timer";
-            return (alarm ? new[] { "Hours", "Minutes" } : new[] { "Hours", "Minutes", "Seconds" })
+            return new[] { "Hours", "Minutes", "Seconds" }
                 .Select(unit => Find<TextBox>(prefix + unit + "Input")).ToArray();
         }
         void WireClockFields(bool alarm) {
@@ -385,7 +373,7 @@ namespace NullHour {
                 e.Handled = MoveClockField(alarm, index, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
             } else if (e.Key == Key.Enter) {
                 e.Handled = true;
-                if (index == 0) FocusClockField(alarm, 1);
+                if (index < 2) FocusClockField(alarm, index + 1);
                 else if (alarm) SetAlarm();
                 else if (FinishTimerClockEdit(true, true)) Find<Button>("TimerClockButton").Focus();
             }
@@ -429,8 +417,7 @@ namespace NullHour {
             WireDragEvents(button, delegate(MouseButtonEventArgs e) {
                 int character = label.ActualWidth > 0 ? (int)(Math.Max(0, e.GetPosition(label).X) / label.ActualWidth * label.Text.Length) : 0;
                 clockEditField = label.Text.Take(Math.Min(character, label.Text.Length)).Count(c => c == ':');
-                if (alarm) clockEditField = Math.Min(1, clockEditField);
-                else if (e.GetPosition(Find<TextBlock>("TimerSecondsText")).X >= 0) clockEditField = 2;
+                clockEditField = Math.Min(2, clockEditField);
                 StartClockDrag(button, alarm, clockEditField, e.GetPosition(window));
             });
         }
@@ -469,7 +456,7 @@ namespace NullHour {
             int initial = alarm ? (timeOfDay ? engine.Settings.AlarmClockSeconds : engine.Settings.AlarmDelaySeconds) : (int)Math.Ceiling(engine.Remaining);
             int unit = field == 0 ? 3600 : field == 1 ? 60 : 1;
             clockDrag = new ClockDrag { Button = button, Start = point, Apply = delegate(int steps) {
-                if (alarm) engine.AdjustAlarmClock(initial, field == 0, steps, timeOfDay);
+                if (alarm) engine.AdjustAlarmClock(initial, field, steps, timeOfDay);
                 else {
                     int adjusted = (int)Math.Max(0, Math.Min(TimerEngine.MaxTimerSeconds, initial + (long)steps * unit));
                     if (adjusted != engine.Remaining) engine.SetTimerClock(adjusted);
@@ -480,7 +467,7 @@ namespace NullHour {
             FinishClockDrag(); FinishTimerClockEdit(true, false); FinishPresetEdit(true, false);
             int initial = engine.Preset(slot);
             clockDrag = new ClockDrag { Button = button, Start = point, Apply = delegate(int steps) {
-                engine.EditPreset(slot, (int)Math.Max(1, Math.Min(180, initial + (long)steps)));
+                engine.EditPreset(slot, (int)Math.Max(1, Math.Min(TimerEngine.MaxTimerMinutes, initial + (long)steps)));
             } };
         }
         void UpdateClockDrag(Point point) {
@@ -561,8 +548,8 @@ namespace NullHour {
         }
         void FillClockFields(bool alarm, int seconds) {
             var fields = ClockFields(alarm);
-            fields[0].Text = (seconds / 3600).ToString("00"); fields[1].Text = (seconds / 60 % 60).ToString("00");
-            if (!alarm) fields[2].Text = (seconds % 60).ToString("00");
+            string[] values = TimerEngine.FormatDurationClock(seconds).Split(':');
+            for (int i = 0; i < fields.Length; i++) fields[i].Text = values[i];
             foreach (var field in fields) field.BorderBrush = Brush("#678771");
         }
         bool FinishTimerClockEdit(bool save, bool stayOnInvalid) {
@@ -573,7 +560,7 @@ namespace NullHour {
             if (save && !valid && stayOnInvalid) {
                 foreach (var field in fields) field.BorderBrush = Brush("#FFB17C");
                 var error = Find<TextBlock>("TimerClockError");
-                error.Text = "Choose 00:00:00 to 03:00:00. Minutes and seconds must be 0–59.";
+                error.Text = "Hours, minutes and seconds must each be 0–60.";
                 error.Visibility = Visibility.Visible;
                 return false;
             }
@@ -603,11 +590,11 @@ namespace NullHour {
             if (editingPreset < 0) return true;
             int index = editingPreset, minutes;
             var input = Find<TextBox>("Preset" + index + "Input");
-            bool valid = int.TryParse(input.Text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out minutes) && minutes >= 1 && minutes <= 180;
+            bool valid = int.TryParse(input.Text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out minutes) && minutes >= 1 && minutes <= TimerEngine.MaxTimerMinutes;
             if (save && !valid && stayOnInvalid) {
                 presetInvalid = true;
                 var error = Find<TextBlock>("PresetEditError");
-                error.Text = "Choose a whole number from 1 to 180 minutes.";
+                error.Text = "Choose a whole number from 1 to " + TimerEngine.MaxTimerMinutes + " minutes.";
                 error.Visibility = Visibility.Visible;
                 UpdatePresetControls();
                 return false;
@@ -652,21 +639,18 @@ namespace NullHour {
             FillClockFields(true, initialAlarmClock);
             Find<Button>("AlarmClockButton").Visibility = Visibility.Collapsed;
             Find<StackPanel>("AlarmClockEditor").Visibility = Visibility.Visible;
-            FocusClockField(true, Math.Min(1, clockEditField));
+            FocusClockField(true, Math.Min(2, clockEditField));
         }
         bool FinishAlarmClockEdit(bool save, bool stayOnInvalid) {
             if (!editingAlarmClock) return true;
             var fields = ClockFields(true);
             int seconds;
-            bool valid = TimerEngine.TryParseTimeFields(fields[0].Text, fields[1].Text, "00", out seconds);
-            if (valid && seconds / 60 == initialAlarmClock / 60 &&
-                (alarmInputMode == "clock" || seconds > 0)) seconds = initialAlarmClock;
-            valid = valid && (alarmInputMode == "clock" ? seconds < 86400 : seconds >= 0 && seconds <= TimerEngine.MaxAlarmDelaySeconds);
+            bool valid = TimerEngine.TryParseTimeFields(fields[0].Text, fields[1].Text, fields[2].Text, out seconds, alarmInputMode == "clock");
             if (save && !valid && stayOnInvalid) {
                 foreach (var field in fields) field.BorderBrush = Brush("#FFB17C");
                 var error = Find<TextBlock>("AlarmClockError");
-                error.Text = alarmInputMode == "clock" ? "Hours must be 0–23 and minutes 0–59." :
-                    "Choose a duration up to 365 days. Minutes must be 0–59.";
+                error.Text = alarmInputMode == "clock" ? "Hours must be 0–23; minutes and seconds 0–59." :
+                    "Hours, minutes and seconds must each be 0–60.";
                 error.Visibility = Visibility.Visible;
                 return false;
             }
@@ -867,16 +851,12 @@ namespace NullHour {
             var menu = new Forms.ContextMenuStrip {
                 Font = font, BackColor = Drawing.Color.Black, ForeColor = MenuColor("Green"),
                 ShowImageMargin = false, ShowCheckMargin = true, DropShadowEnabled = false,
-                Padding = new Forms.Padding(3), Renderer = new TaskbarMenuRenderer(MenuColor)
+                Padding = new Forms.Padding(3), Renderer = new TrayMenuRenderer(MenuColor)
             };
             menu.Disposed += delegate { font.Dispose(); };
             bool keepOpen = false;
             menu.ItemClicked += delegate(object sender, Forms.ToolStripItemClickedEventArgs e) {
                 keepOpen = e.ClickedItem.Name == "Lock";
-                if (keepOpen && menu.IsHandleCreated) {
-                    menu.AutoClose = false;
-                    menu.BeginInvoke(new Action(delegate { if (!menu.IsDisposed) menu.AutoClose = true; }));
-                }
             };
             menu.Closing += delegate(object sender, Forms.ToolStripDropDownClosingEventArgs e) {
                 if ((e.CloseReason == Forms.ToolStripDropDownCloseReason.ItemClicked && keepOpen) ||
@@ -888,36 +868,49 @@ namespace NullHour {
         void SetMenuItemSpacing(Forms.ContextMenuStrip menu) {
             foreach (Forms.ToolStripItem item in menu.Items) if (!(item is Forms.ToolStripSeparator)) item.Padding = new Forms.Padding(8, 5, 8, 5);
         }
-        Forms.ContextMenuStrip CreateTaskbarMenu() {
+        Forms.ContextMenuStrip CreateTrayMenu() {
             var menu = CreateThemedMenu();
             menu.Items.Add(new Forms.ToolStripMenuItem("Open null:hour", null, delegate { Show(); }) { Name = "Open" });
-            menu.Items.Add(new Forms.ToolStripMenuItem("Start / resume", null, delegate { ToggleActive(); }) { Name = "Play" });
-            menu.Items.Add(new Forms.ToolStripMenuItem("Reset Timer", null, delegate { ResetTimer(); }) { Name = "Reset" });
+            menu.Items.Add(new Forms.ToolStripMenuItem("Lock on top", null, delegate { ToggleMenuLock(menu); }) { Name = "Lock" });
             menu.Items.Add(new Forms.ToolStripSeparator());
             foreach (string mode in new[] { "timer", "stopwatch", "alarm" }) {
                 string selected = mode;
-                menu.Items.Add(new Forms.ToolStripMenuItem(char.ToUpper(mode[0]) + mode.Substring(1), null, delegate { ShowTaskbarMode(selected); }) { Name = mode });
+                menu.Items.Add(new Forms.ToolStripMenuItem(char.ToUpper(mode[0]) + mode.Substring(1), null, delegate { ShowTrayMode(selected); }) { Name = mode });
             }
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add(new Forms.ToolStripMenuItem("Lock on top", null, delegate { ToggleMenuLock(menu); }) { Name = "Lock" });
             menu.Items.Add(new Forms.ToolStripMenuItem("Settings", null, delegate { Show(); OpenSettings(); }) { Name = "Settings" });
             menu.Items.Add(new Forms.ToolStripMenuItem("Reload null:hour", null, delegate { Reload(); }) { Name = "Reload" });
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(new Forms.ToolStripMenuItem("Quit", null, delegate { Quit(); }) { Name = "Quit" });
             SetMenuItemSpacing(menu);
-            return menu;
-        }
-        Forms.ContextMenuStrip CreateTrayMenu() {
-            var menu = CreateTaskbarMenu();
             menu.Opening += delegate { Render(); RefreshMenu(menu); };
             return menu;
         }
+        void RaiseTrayMenu(Forms.ContextMenuStrip menu) {
+            if (menu.IsDisposed || !menu.Visible || !menu.IsHandleCreated) return;
+            // Keep the popup above the newly topmost WPF window without taking focus.
+            SetWindowPos(menu.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+        }
         void ToggleMenuLock(Forms.ContextMenuStrip menu) {
+            bool keepVisible = menu.Visible && menu.IsHandleCreated;
             changingLock = true;
+            if (keepVisible) menu.AutoClose = false;
             try {
                 window.Topmost = !window.Topmost; engine.Settings.StayOnTop = window.Topmost; UpdatePin(); Save();
-                RefreshMenus();
-            } finally { changingLock = false; }
+                RefreshTrayMenu();
+                if (keepVisible) RaiseTrayMenu(menu);
+            } finally {
+                if (keepVisible && !menu.IsDisposed && menu.IsHandleCreated) {
+                    // WPF can finish changing its native window order after the click returns.
+                    menu.BeginInvoke(new Action(delegate {
+                        try { if (!menu.IsDisposed) RaiseTrayMenu(menu); }
+                        finally {
+                            if (!menu.IsDisposed) menu.AutoClose = true;
+                            changingLock = false;
+                        }
+                    }));
+                } else changingLock = false;
+            }
         }
         void Reload() {
             if (reloading) return;
@@ -933,41 +926,22 @@ namespace NullHour {
                 SetStatus("Could not reload null:hour");
                 if (tray != null) tray.ShowBalloonTip(5000, AppIdentity.Brand, "Could not reload null:hour. The current instance is still running.", Forms.ToolTipIcon.Warning);
             }
-            RefreshMenus();
+            RefreshTrayMenu();
         }
-        void ShowTaskbarMode(string mode) {
+        void ShowTrayMode(string mode) {
             Show();
             engine.Mode = mode; UpdateModeView(); Render(); RenderLaps(); Save();
-        }
-        void ShowTaskbarMenu(Drawing.Point point) {
-            if (quitting || taskbarMenu == null) return;
-            CaptureRestoreMonitorAtPoint(point, true);
-            Render(); RefreshTaskbarMenu();
-            var work = Forms.Screen.FromPoint(point).WorkingArea;
-            int width = taskbarMenu.GetPreferredSize(Drawing.Size.Empty).Width;
-            var anchor = new Drawing.Point(Math.Min(work.Right, Math.Max(work.Left + width, point.X + width / 2)), Math.Min(point.Y, work.Bottom));
-            taskbarMenu.Show(anchor, Forms.ToolStripDropDownDirection.AboveLeft);
-            SetForegroundWindow(taskbarMenu.Handle);
         }
         Drawing.Color MenuColor(string key) {
             var color = TrayColor(key); double intensity = engine.Settings.Brightness;
             return Drawing.Color.FromArgb((int)Math.Round(color.R * intensity), (int)Math.Round(color.G * intensity), (int)Math.Round(color.B * intensity));
         }
-        void RefreshTaskbarMenu() {
-            RefreshMenu(taskbarMenu);
-        }
-        void RefreshMenus() {
-            RefreshTaskbarMenu();
+        void RefreshTrayMenu() {
             if (tray != null) RefreshMenu(tray.ContextMenuStrip);
         }
         void RefreshMenu(Forms.ContextMenuStrip menu) {
             if (menu == null) return;
             menu.ForeColor = MenuColor("Green");
-            bool running = engine.Mode == "timer" ? engine.Running : engine.StopwatchRunning;
-            if (menu.Items["Play"] != null) {
-                menu.Items["Play"].Text = engine.Mode == "alarm" ? "Alarm mode" : running ? (engine.Mode == "stopwatch" ? "Stop" : "Pause") : "Start / resume";
-                menu.Items["Play"].Enabled = engine.Mode == "stopwatch" || (engine.Mode == "timer" && engine.Duration > 0);
-            }
             foreach (string mode in new[] { "timer", "stopwatch", "alarm" }) ((Forms.ToolStripMenuItem)menu.Items[mode]).Checked = false;
             ((Forms.ToolStripMenuItem)menu.Items["Lock"]).Checked = window.Topmost;
             if (menu.Items["Reload"] != null) menu.Items["Reload"].Enabled = !reloading;
@@ -1034,12 +1008,9 @@ namespace NullHour {
             string timerClock = TimerEngine.FormatTimerClock(seconds);
             double stopwatchElapsed = engine.StopwatchElapsed(now);
             string stopwatchClock = FormatElapsed(stopwatchElapsed);
-            string alarmClock = engine.AlarmArmed ? FormatElapsed(Math.Ceiling(engine.AlarmRemaining(now))) : "--:--";
-            string hoursMinutes = string.Format("{0:00}:{1:00}", seconds / 3600, (seconds / 60) % 60);
-            Find<TextBlock>("TimerText").Text = hoursMinutes; Find<TextBlock>("GlitchText").Text = hoursMinutes;
-            var timerSeconds = Find<TextBlock>("TimerSecondsText");
-            timerSeconds.Text = ":" + (seconds % 60).ToString("00");
-            timerSeconds.Visibility = seconds % 60 != 0 || engine.Running ? Visibility.Visible : Visibility.Hidden;
+            string alarmClock = engine.AlarmArmed ? TimerEngine.FormatDurationClock((int)Math.Ceiling(engine.AlarmRemaining(now))) : "--:--";
+            string timerDisplay = TimerEngine.FormatDurationClock(seconds);
+            Find<TextBlock>("TimerText").Text = timerDisplay; Find<TextBlock>("GlitchText").Text = timerDisplay;
             var clockButton = Find<Button>("TimerClockButton");
             clockButton.IsEnabled = !engine.Running;
             clockButton.ToolTip = engine.Running ? "Pause to edit the Timer clock" : "Drag hours, minutes or seconds up/right to increase, down/left to decrease. Click to type.";
@@ -1047,16 +1018,17 @@ namespace NullHour {
             var alarmText = Find<TextBlock>("AlarmClockText");
             string alarmDisplay = engine.AlarmArmed ? alarmClock : AlarmDraftText();
             alarmText.Text = alarmDisplay;
+            Find<Grid>("AlarmClockUnits").ColumnDefinitions[0].Width = new GridLength(alarmDisplay.IndexOf(':'), GridUnitType.Star);
+            Find<Grid>("StopwatchClockUnits").ColumnDefinitions[0].Width = new GridLength(stopwatchClock.IndexOf(':'), GridUnitType.Star);
             var selector = Find<ComboBox>("ModeSelector");
             ((ComboBoxItem)selector.Items[0]).Content = "TIMER://" + (seconds > 0 ? timerClock : "NULL");
             ((ComboBoxItem)selector.Items[1]).Content = "STOPWATCH://" + (stopwatchElapsed >= 1 ? stopwatchClock : "NULL");
             double alarmSeconds = engine.AlarmArmed ? engine.AlarmRemaining(now) :
                 alarmInputMode == "clock" ? engine.Settings.AlarmClockSeconds : engine.Settings.AlarmDelaySeconds;
             ((ComboBoxItem)selector.Items[2]).Content = "ALARM://" + (alarmSeconds > 0 ? alarmDisplay : "NULL");
-            alarmText.FontSize = alarmDisplay.Length > 8 ? 44 : 64;
             var alarmButton = Find<Button>("AlarmClockButton");
             alarmButton.IsEnabled = !engine.AlarmArmed;
-            alarmButton.ToolTip = engine.AlarmArmed ? "Cancel the alarm to edit it" : "Drag hours or minutes. Click to edit, double-click to set the alarm.";
+            alarmButton.ToolTip = engine.AlarmArmed ? "Cancel the alarm to edit it" : "Drag hours, minutes or seconds. Click to edit, double-click to set the alarm.";
             Find<Button>("AlarmClockModeButton").IsEnabled = !engine.AlarmArmed;
             Find<Button>("AlarmDelayModeButton").IsEnabled = !engine.AlarmArmed;
             Find<Button>("SetAlarmButton").IsEnabled = !engine.AlarmArmed && (alarmInputMode == "clock" || engine.Settings.AlarmDelaySeconds > 0 || editingAlarmClock);
@@ -1095,7 +1067,6 @@ namespace NullHour {
                 window.TaskbarItemInfo.ProgressValue = taskbarProgress;
                 window.TaskbarItemInfo.Description = previewSummary;
             }
-            if (taskbarMenu != null && taskbarMenu.Visible) RefreshTaskbarMenu();
             if (tray.ContextMenuStrip != null && tray.ContextMenuStrip.Visible) RefreshMenu(tray.ContextMenuStrip);
         }
         SolidColorBrush Brush(string color) {
@@ -1123,7 +1094,7 @@ namespace NullHour {
                 iconMinute = -1; UpdateIcon(minutes, true);
             }
             if (thumbPlay != null) thumbPlay.ImageSource = Glyph("▶");
-            RefreshMenus();
+            RefreshTrayMenu();
         }
         void CreateThemeSwatches() {
             var panel = Find<StackPanel>("ThemeSwatches");
@@ -1155,7 +1126,7 @@ namespace NullHour {
         }
         void ApplyDisplay() {
             ((UIElement)window.Content).Opacity = engine.Settings.Brightness;
-            RefreshMenus();
+            RefreshTrayMenu();
             var glow = engine.Settings.Effects ? new System.Windows.Media.Effects.DropShadowEffect { Color = (Color)window.Resources["GlowColor"], BlurRadius = 22, ShadowDepth = 0, Opacity = 0.23 } : null;
             Find<TextBlock>("TimerText").Effect = glow;
             Find<TextBlock>("StopwatchText").Effect = glow;
@@ -1176,6 +1147,7 @@ namespace NullHour {
             }
             Find<ComboBox>("StartupModeSelector").SelectionChanged += delegate { ApplyLiveSettings(); };
             Find<CheckBox>("StartupCheck").Click += delegate { ApplyStartupSetting(); };
+            Click("ResetWindowSizeButton", ResetWindowSize);
         }
         void OpenSettings() {
             FinishAlarmClockEdit(true, false); FinishTimerClockEdit(true, false); FinishPresetEdit(true, false); FinishLapEdit(true, false);
@@ -1231,6 +1203,13 @@ namespace NullHour {
                 window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(DockWindow));
             }
             ApplyDisplay(); Save(); Render();
+        }
+        void ResetWindowSize() {
+            engine.Settings.WindowWidth = Settings.DefaultWindowWidth;
+            engine.Settings.WindowHeight = Settings.DefaultWindowHeight;
+            ApplyWindowSizing();
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(DockWindow));
+            Save();
         }
         void ApplyWindowSizing() {
             bool unlocked = engine.Settings.WindowSizeUnlocked;
