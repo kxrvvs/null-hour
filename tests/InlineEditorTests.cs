@@ -250,6 +250,11 @@ namespace NullHour.Tests {
                 Call(desktop, "UpdateClockDrag", origin);
                 Check(engine.Remaining == 1, "Returning to the origin restores the initial time after reaching a limit");
                 Call(desktop, "FinishClockDrag");
+                engine.SetTimerClock(TimerEngine.MaxTimerSeconds - 1);
+                Call(desktop, "StartClockDrag", timer, false, 2, origin);
+                Call(desktop, "UpdateClockDrag", new Point(112, 100));
+                Check(engine.Remaining == TimerEngine.MaxTimerSeconds, "Dragging the Timer respects the upper bound");
+                Call(desktop, "FinishClockDrag");
                 if (tray.Icon != null) tray.Icon.Dispose();
             }
         }
@@ -473,13 +478,16 @@ namespace NullHour.Tests {
                 Call(desktop, "Wire"); Call(desktop, "Render");
                 var button = Named<Button>(window, "AlarmClockButton"); var label = Named<TextBlock>(window, "AlarmClockText");
                 var error = Named<TextBlock>(window, "AlarmClockError");
-                Check(label.Text == "09:00:00" && Editor(window, true).Visibility == Visibility.Collapsed, "The idle alarm shows its editable time");
+                Check(label.Text == "00:00:00" && Editor(window, true).Visibility == Visibility.Collapsed, "The idle alarm starts at zero");
+                Click(Named<Button>(window, "AlarmDelayModeButton"));
+                Check(label.Text == "00:00:00", "The initial delay display is zero");
+                Click(Named<Button>(window, "AlarmClockModeButton"));
                 Click(button); TimeFields(window, true, "25", "00", "00"); KeyPress(Field(window, true, "Seconds"), Key.Enter);
                 Check(!engine.AlarmArmed && error.Visibility == Visibility.Visible, "Invalid alarm hours remain inline");
                 Click(Named<Button>(window, "SetAlarmButton"));
                 Check(!engine.AlarmArmed, "Invalid alarm fields cannot arm an old draft");
                 KeyPress(Field(window, true, "Hours"), Key.Escape);
-                Check(Editor(window, true).Visibility == Visibility.Collapsed && label.Text == "09:00:00", "Escape cancels the alarm edit");
+                Check(Editor(window, true).Visibility == Visibility.Collapsed && label.Text == "00:00:00", "Escape cancels the alarm edit");
                 Click(button); TimeFields(window, true, "21", "30", "00"); Call(desktop, "Render");
                 KeyPress(Field(window, true, "Hours"), Key.Enter);
                 Check(Editor(window, true).Visibility == Visibility.Visible && !engine.AlarmArmed, "Enter from hours advances without arming");

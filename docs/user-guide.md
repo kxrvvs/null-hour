@@ -79,7 +79,7 @@ The Alarm provides two ways to set a one-off notification. The two options retai
 
 | Option | Meaning | Example |
 | --- | --- | --- |
-| **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `09:00:00`. | `21:30:15` schedules 9:30:15 PM. |
+| **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `00:00:00`. | `21:30:15` schedules 9:30:15 PM. |
 | **IN EXACTLY** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30:00` schedules an alarm in 30 minutes; `00:00:30` schedules one in 30 seconds. |
 
 Click an option, then click the main clock to edit its hours, minutes and seconds inline. Each field has a small `H`, `m` or `s` label. Tab or Enter advances to the next field, and Shift+Tab moves backwards. Enter from seconds sets an alarm. Click away to save a valid draft, or use Escape to cancel editing. You can also drag the hours, minutes and seconds up/right or down/left while the alarm is idle.

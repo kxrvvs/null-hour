@@ -8,7 +8,7 @@ using NullHour;
 namespace NullHour.Tests {
     class InstanceTests {
         static InstanceCoordinator Acquire(string id) {
-            return InstanceCoordinator.TakeOver(id + ".instance", id + ".launch", id + ".show", id + ".shutdown", false);
+            return InstanceCoordinator.TakeOver(id + ".instance", id + ".launch", id + ".shutdown");
         }
         static int Main(string[] args) {
             if (args.Length == 3 && args[0] == "owner") {

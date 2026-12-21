@@ -6,11 +6,9 @@ using Microsoft.Win32;
 namespace NullHour {
     public static class AppIdentity {
         public const string Brand = "null:hour";
-        public const string FileName = "NullHour.exe";
         // The previous installation identity is needed to migrate its settings and running instance.
         public const string LegacyName = "Po" + "mo" + "dar" + "ko";
         public const string InstanceMutex = "Local\\" + LegacyName + ".AllModes.v7";
-        public const string ShowEvent = "Local\\" + LegacyName + ".AllModes.Show.v7";
         public const string LaunchMutex = "Local\\NullHour.Launch.v1";
         public const string ShutdownEvent = "Local\\NullHour.Shutdown.v1";
         public static string StateDirectory { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NullHour"); } }

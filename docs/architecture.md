@@ -39,7 +39,7 @@ flowchart TD
   Quit --> Finish[Finish edits, save, dispose tray and release lease]
 ```
 
-`Program.Main` uses a single-threaded apartment (`[STAThread]`). It takes ownership of the instance mutex, migrates local state if needed, removes recognized retired build files in the executable directory when possible, and launches `Desktop.Run`. The controller reads the persisted engine, resolves its preferred mode, creates a WPF `Application`, loads the embedded window via `XamlReader.Load`, wires events and registers the tray icon. `--startup` sets the initial window state to minimized and disables activation on show.
+`Program.Main` uses a single-threaded apartment (`[STAThread]`). It takes ownership of the instance mutex, migrates local state if needed and launches `Desktop.Run`. The controller reads the persisted engine, resolves its preferred mode, creates a WPF `Application`, loads the embedded window via `XamlReader.Load`, wires events and registers the tray icon. `--startup` sets the initial window state to minimized and disables activation on show.
 
 The WPF application uses `ShutdownMode.OnExplicitShutdown`. Hiding or minimizing the window does not end the dispatcher. User actions are handled on the dispatcher thread, and the engine is updated and rendered on that same thread. A 200 ms `DispatcherTimer` checks interprocess commands, evaluates the Timer and Alarm deadlines, updates the displays, saves approximately every 10 seconds, and runs the optional visual effect. User actions that change clock data and settings also save directly.
 
@@ -133,9 +133,9 @@ The value uses a quoted absolute executable path followed by `--startup`. First 
 
 `InstanceCoordinator` uses a launch mutex to serialize concurrent starts, an instance mutex to establish single ownership, and an auto-reset shutdown event to request a graceful handoff. The current controller checks this event on the dispatcher, commits or closes editors, saves its state and releases ownership on exit. The new process waits for that ownership before opening.
 
-The launch mutex wait is up to 30 seconds. When the instance mutex is held, the replacement waits up to five seconds after signalling shutdown. If an older build cannot listen for the handoff event, a compatibility path looks for a uniquely matched WPF window title and a recognized executable filename before attempting process termination. The replacement waits another five seconds if that fallback succeeds. If ownership still cannot be obtained, launching fails with a message asking the user to quit the existing copy. The compatibility path is a best-effort fallback and an older build may lose unsaved changes if terminated.
+The launch mutex wait is up to 30 seconds. When the instance mutex is held, the replacement waits up to five seconds after signalling shutdown. If ownership cannot be obtained, launching fails with a message asking the user to quit the existing copy from the tray and try again. Older builds that do not support cooperative shutdown must be quit manually.
 
-The code also retains a named show event for compatibility with earlier builds. The old application identity is intentionally referenced by migration and handoff code so that upgrades can locate previous state, startup registration and instances.
+The original application identity is retained so upgrades can locate existing state, startup registration and instances.
 
 ## Persistence
 
@@ -156,7 +156,6 @@ On a save, the controller creates the local directory if necessary and writes th
 | --- | --- |
 | `DataVersion` | Integer schema version, currently 4. |
 | `Settings` | Nested settings object, detailed below. |
-| `Mode` | Last selected mode tag. Launch and restore use the priority rules described earlier. |
 | `Running` | Whether the Timer is running. |
 | `Duration`, `Remaining` | Configured and remaining Timer seconds. |
 | `Deadline`, `ElapsedStartedUtc` | Timer UTC deadline and active elapsed-segment start. |
@@ -167,6 +166,8 @@ On a save, the controller creates the local directory if necessary and writes th
 | `Laps` | Ordered array of lap records with `Number`, `Name`, `TotalSeconds` and `SplitSeconds`. |
 | `AlarmArmed` | Whether an alarm is set. |
 | `AlarmDeadline`, `AlarmDuration`, `AlarmKind` | UTC deadline, original duration in seconds and `clock` or `delay`. |
+
+The selected page is resolved from current sessions and the startup preference at launch or restoration. The legacy saved mode is read for timing migration only.
 
 Timestamps use the .NET JSON data-contract representation of `DateTime`. The model handles serialization and parsing, so dependent code should avoid relying on a hand-written date format.
 
@@ -184,7 +185,7 @@ Timestamps use the .NET JSON data-contract representation of `DateTime`. The mod
 | `StartupMode` | `"timer"` |
 | `StayOnTop`, `WindowSizeUnlocked` | `false`, `false` |
 | `WindowWidth`, `WindowHeight` | `380`, `510` |
-| `AlarmClockSeconds`, `AlarmDelaySeconds` | `32400` (09:00), `0` |
+| `AlarmClockSeconds`, `AlarmDelaySeconds` | `0`, `0` |
 | `AlarmEntryMode` | `"clock"` |
 
 `Focus` is a nullable legacy data member used to read old countdown preferences when present.
@@ -198,8 +199,7 @@ Settings controls apply changes and write state immediately through `ApplyLiveSe
 | Migration | Purpose |
 | --- | --- |
 | Legacy directory | Copy old state into the current local data folder only when a current save does not already exist. |
-| Data version below 2 | Preserve old Stopwatch time and lap marks while reconciling the old countdown mode. |
-| Data version below 3 | Map old mode names to the current Timer and Stopwatch names. |
+| Data version below 2 | Preserve old Stopwatch time and lap marks using the legacy saved mode, which is discarded after migration. |
 | Data version below 4 | Convert an old one-second relative alarm draft to zero. An already armed alarm retains its deadline. |
 | Missing fields | Deserialization defaults and normalization supply newly introduced settings and lap numbers. |
 

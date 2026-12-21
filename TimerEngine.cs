@@ -27,12 +27,12 @@ namespace NullHour {
         [DataMember] public bool WindowSizeUnlocked;
         [DataMember] public double WindowWidth = DefaultWindowWidth;
         [DataMember] public double WindowHeight = DefaultWindowHeight;
-        [DataMember] public int AlarmClockSeconds = 9 * 3600;
-        [DataMember] public int AlarmDelaySeconds;
+        [DataMember] public int AlarmClockSeconds = 0;
+        [DataMember] public int AlarmDelaySeconds = 0;
         [DataMember] public string AlarmEntryMode = "clock";
         [OnDeserializing]
         void SetAlarmDefaults(StreamingContext context) {
-            AlarmClockSeconds = 9 * 3600; AlarmDelaySeconds = 0; AlarmEntryMode = "clock";
+            AlarmClockSeconds = 0; AlarmDelaySeconds = 0; AlarmEntryMode = "clock";
             DragSensitivity = 5;
             WindowWidth = DefaultWindowWidth; WindowHeight = DefaultWindowHeight;
             StartupMode = "timer";
@@ -55,7 +55,7 @@ namespace NullHour {
             DragSensitivity = double.IsNaN(DragSensitivity) || double.IsInfinity(DragSensitivity) || DragSensitivity <= 0 ? 5 : Math.Max(1, Math.Min(10, DragSensitivity));
             if (double.IsNaN(WindowWidth) || double.IsInfinity(WindowWidth) || WindowWidth < DefaultWindowWidth || WindowWidth > 32767) WindowWidth = DefaultWindowWidth;
             if (double.IsNaN(WindowHeight) || double.IsInfinity(WindowHeight) || WindowHeight < MinimumWindowHeight || WindowHeight > 32767) WindowHeight = DefaultWindowHeight;
-            if (AlarmClockSeconds < 0 || AlarmClockSeconds >= 86400) AlarmClockSeconds = 9 * 3600;
+            if (AlarmClockSeconds < 0 || AlarmClockSeconds >= 86400) AlarmClockSeconds = 0;
             AlarmDelaySeconds = Math.Max(0, Math.Min(TimerEngine.MaxAlarmDelaySeconds, AlarmDelaySeconds));
             if (AlarmEntryMode != "clock" && AlarmEntryMode != "delay") AlarmEntryMode = "clock";
             if (StartupMode != "timer" && StartupMode != "stopwatch" && StartupMode != "alarm") StartupMode = "timer";
@@ -71,7 +71,6 @@ namespace NullHour {
     }
     [DataContract]
     public class TimerEngine {
-        const string LegacyCountdownMode = "po" + "mo" + "doro";
         const int MaxHours = 60;
         const int MaxMinutesOrSeconds = 60;
         public const int MaxTimerSeconds = MaxHours * 3600 + MaxMinutesOrSeconds * 60 + MaxMinutesOrSeconds;
@@ -79,7 +78,8 @@ namespace NullHour {
         public const int MaxAlarmDelaySeconds = MaxTimerSeconds;
         [DataMember] public int DataVersion = 4;
         [DataMember] public Settings Settings = new Settings();
-        [DataMember] public string Mode = "timer";
+        public string Mode = "timer";
+        [DataMember(Name = "Mode", EmitDefaultValue = false)] private string legacyMode;
         [DataMember] public bool Running;
         [DataMember] public double Remaining;
         [DataMember] public double Duration;
@@ -106,19 +106,11 @@ namespace NullHour {
                 previousLapNumber = lap.Number;
             }
             LapSequence = Math.Max(LapSequence, previousLapNumber);
-            if (DataVersion < 2) {
-                if (Mode == "timer") {
-                    StopwatchElapsedBefore = Math.Max(0, ElapsedBefore + (Running ? Math.Max(0, (DateTime.UtcNow - ElapsedStartedUtc).TotalSeconds) : 0));
-                    if (Laps.Count > 0) LastLapSeconds = Math.Max(0, Laps[Laps.Count - 1].TotalSeconds);
-                    Mode = LegacyCountdownMode;
-                }
-                DataVersion = 2;
+            if (DataVersion < 2 && legacyMode == "timer") {
+                StopwatchElapsedBefore = Math.Max(0, ElapsedBefore + (Running ? Math.Max(0, (DateTime.UtcNow - ElapsedStartedUtc).TotalSeconds) : 0));
+                if (Laps.Count > 0) LastLapSeconds = Math.Max(0, Laps[Laps.Count - 1].TotalSeconds);
             }
-            if (DataVersion < 3) {
-                if (Mode == "timer") Mode = "stopwatch";
-                else if (Mode == LegacyCountdownMode) Mode = "timer";
-                DataVersion = 3;
-            }
+            legacyMode = null;
             if (DataVersion < 4) {
                 if (Settings.AlarmDelaySeconds == 1) Settings.AlarmDelaySeconds = 0;
                 DataVersion = 4;
@@ -157,11 +149,6 @@ namespace NullHour {
         public bool SetTimerClock(int seconds) {
             if (Running || seconds < 0 || seconds > MaxTimerSeconds) return false;
             SetDurationSeconds(seconds); return true;
-        }
-        public bool AdjustTimerClock(int initialSeconds, bool minutes, int steps) {
-            if (Running) return false;
-            long adjusted = initialSeconds + (long)steps * (minutes ? 60 : 1);
-            return SetTimerClock((int)Math.Max(0, Math.Min(MaxTimerSeconds, adjusted)));
         }
         public bool AdjustAlarmClock(int initialSeconds, int field, int steps, bool timeOfDay) {
             if (AlarmArmed) return false;
@@ -203,20 +190,6 @@ namespace NullHour {
                 !int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out s) || h > maxHours || m > maxMinutesOrSeconds || s > maxMinutesOrSeconds) return false;
             total = h * 3600 + m * 60 + s; return true;
         }
-        public static bool TryParseTimerClock(string text, out int seconds) {
-            seconds = 0;
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string[] parts = text.Trim().Split(':');
-            if (parts.Length == 3) return TryParseTimeFields(parts[0], parts[1], parts[2], out seconds);
-            int minutes, remainder = 0;
-            if (parts.Length > 2 || parts[0].Length < 1 || parts[0].Length > 4 ||
-                !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out minutes)) return false;
-            if (parts.Length == 2 && (parts[1].Length != 2 ||
-                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out remainder) || remainder > MaxMinutesOrSeconds)) return false;
-            int total = minutes * 60 + remainder;
-            if (total < 0 || total > MaxTimerSeconds) return false;
-            seconds = total; return true;
-        }
         public int Preset(int index) { return index == 0 ? Settings.Preset1 : index == 1 ? Settings.Preset2 : index == 2 ? Settings.Preset3 : Settings.Preset4; }
         public void SelectPreset(int index) {
             Settings.SelectedPreset = Math.Max(0, Math.Min(3, index));
@@ -248,7 +221,6 @@ namespace NullHour {
         }
         public void ResetStopwatch() { StopwatchRunning = false; StopwatchElapsedBefore = 0; LastLapSeconds = 0; LapSequence = 0; Laps.Clear(); }
         public double StopwatchElapsed(DateTime now) { return StopwatchElapsedBefore + (StopwatchRunning ? Math.Max(0, (now - StopwatchElapsedStartedUtc).TotalSeconds) : 0); }
-        public double Elapsed(DateTime now) { return StopwatchElapsed(now); }
         public void AddLap(DateTime now) {
             if (!StopwatchRunning) return;
             double total = StopwatchElapsed(now);
@@ -270,30 +242,9 @@ namespace NullHour {
             seconds = Math.Max(0, Math.Min(86399, seconds));
             return DateTime.Today.AddSeconds(seconds).ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         }
-        public static bool TryParseAlarmTime(string text, out int seconds) {
-            seconds = 0;
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string[] formats = { "H:mm", "H:mm:ss", "h:mm tt", "h:mmtt", "h tt", "htt", "h:mm:ss tt", "h:mm:sstt" };
-            DateTime time;
-            if (!DateTime.TryParseExact(text.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out time)) return false;
-            seconds = (int)time.TimeOfDay.TotalSeconds; return true;
-        }
         public static string FormatAlarmDelay(int seconds) {
             seconds = Math.Max(0, Math.Min(MaxAlarmDelaySeconds, seconds));
             return FormatDurationClock(seconds);
-        }
-        public static bool TryParseAlarmDelay(string text, out int seconds) {
-            seconds = 0;
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string[] parts = text.Trim().Split(':');
-            int first, second = 0, third = 0;
-            if (parts.Length > 3 || parts[0].Length < 1 || parts[0].Length > 6 ||
-                !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out first)) return false;
-            if (parts.Length >= 2 && (first > MaxHours || parts[1].Length != 2 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out second) || second > MaxMinutesOrSeconds)) return false;
-            if (parts.Length == 3 && (parts[2].Length != 2 || !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out third) || third > MaxMinutesOrSeconds)) return false;
-            long total = parts.Length == 1 ? first * 60L : first * 3600L + second * 60L + third;
-            if (total < 0 || total > MaxAlarmDelaySeconds) return false;
-            seconds = (int)total; return true;
         }
         public void SetAlarm(DateTime when, string kind, DateTime now) {
             double duration = (when - now).TotalSeconds;

@@ -25,11 +25,7 @@ namespace NullHour {
             try {
                 using (var instance = InstanceCoordinator.TakeOver()) {
                     DesktopIntegration.MigrateState(AppIdentity.LegacyStateDirectory, AppIdentity.StateDirectory);
-                    string folder = Path.GetDirectoryName(typeof(Program).Assembly.Location);
-                    foreach (string retired in new[] { AppIdentity.LegacyName + "-AllModes.previous", "NullHour.previous", "NullHour.legacy" }) {
-                        try { File.Delete(Path.Combine(folder, retired)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                    }
-                    new Desktop(instance.Show, instance.Shutdown, startup).Run();
+                    new Desktop(instance.Shutdown, startup).Run();
                 }
             } catch (Exception ex) { System.Windows.MessageBox.Show("null:hour couldn't start.\n\n" + ex.Message, AppIdentity.Brand); }
         }
@@ -66,7 +62,6 @@ namespace NullHour {
 
     public class Desktop {
         readonly string directory;
-        readonly EventWaitHandle signal;
         readonly EventWaitHandle shutdown;
         readonly bool startup;
         readonly Action<bool> setStartup;
@@ -93,7 +88,6 @@ namespace NullHour {
         bool editingTimerClock;
         int initialTimerClock;
         bool editingAlarmClock;
-        int initialAlarmClock;
         int clockEditField;
         bool changingClockFields;
         sealed class ClockDrag {
@@ -126,10 +120,10 @@ namespace NullHour {
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
-        public Desktop(EventWaitHandle signal, EventWaitHandle shutdown, bool startup)
-            : this(signal, startup, AppIdentity.StateDirectory) { this.shutdown = shutdown; }
-        internal Desktop(EventWaitHandle signal, bool startup, string directory) {
-            this.signal = signal; this.startup = startup; this.directory = directory;
+        public Desktop(EventWaitHandle shutdown, bool startup)
+            : this(shutdown, startup, AppIdentity.StateDirectory) { }
+        internal Desktop(EventWaitHandle shutdown, bool startup, string directory) {
+            this.shutdown = shutdown; this.startup = startup; this.directory = directory;
             setStartup = delegate(bool enabled) { DesktopIntegration.SetStartup(executable, enabled); };
             launchReplacement = delegate(string arguments) {
                 using (var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, arguments) {
@@ -635,7 +629,7 @@ namespace NullHour {
         void BeginAlarmClockEdit() {
             if (engine.AlarmArmed || editingAlarmClock) return;
             editingAlarmClock = true;
-            initialAlarmClock = alarmInputMode == "clock" ? engine.Settings.AlarmClockSeconds : engine.Settings.AlarmDelaySeconds;
+            int initialAlarmClock = alarmInputMode == "clock" ? engine.Settings.AlarmClockSeconds : engine.Settings.AlarmDelaySeconds;
             FillClockFields(true, initialAlarmClock);
             Find<Button>("AlarmClockButton").Visibility = Visibility.Collapsed;
             Find<StackPanel>("AlarmClockEditor").Visibility = Visibility.Visible;
@@ -846,7 +840,7 @@ namespace NullHour {
             using (var dc = visual.RenderOpen()) dc.DrawText(new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Consolas"), 18, Brush("#9BFFAF"), 1.0), new Point(0, 0));
             var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(24, 24, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual); bitmap.Freeze(); return bitmap;
         }
-        Forms.ContextMenuStrip CreateThemedMenu() {
+        Forms.ContextMenuStrip CreateTrayMenu() {
             var font = new Drawing.Font("Consolas", 9, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Point);
             var menu = new Forms.ContextMenuStrip {
                 Font = font, BackColor = Drawing.Color.Black, ForeColor = MenuColor("Green"),
@@ -863,13 +857,6 @@ namespace NullHour {
                     (e.CloseReason == Forms.ToolStripDropDownCloseReason.AppFocusChange && changingLock)) e.Cancel = true;
                 if (!e.Cancel) keepOpen = false;
             };
-            return menu;
-        }
-        void SetMenuItemSpacing(Forms.ContextMenuStrip menu) {
-            foreach (Forms.ToolStripItem item in menu.Items) if (!(item is Forms.ToolStripSeparator)) item.Padding = new Forms.Padding(8, 5, 8, 5);
-        }
-        Forms.ContextMenuStrip CreateTrayMenu() {
-            var menu = CreateThemedMenu();
             menu.Items.Add(new Forms.ToolStripMenuItem("Open null:hour", null, delegate { Show(); }) { Name = "Open" });
             menu.Items.Add(new Forms.ToolStripMenuItem("Lock on top", null, delegate { ToggleMenuLock(menu); }) { Name = "Lock" });
             menu.Items.Add(new Forms.ToolStripSeparator());
@@ -882,8 +869,8 @@ namespace NullHour {
             menu.Items.Add(new Forms.ToolStripMenuItem("Reload null:hour", null, delegate { Reload(); }) { Name = "Reload" });
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(new Forms.ToolStripMenuItem("Quit", null, delegate { Quit(); }) { Name = "Quit" });
-            SetMenuItemSpacing(menu);
-            menu.Opening += delegate { Render(); RefreshMenu(menu); };
+            foreach (Forms.ToolStripItem item in menu.Items) if (!(item is Forms.ToolStripSeparator)) item.Padding = new Forms.Padding(8, 5, 8, 5);
+            menu.Opening += delegate { Render(); RefreshTrayMenu(); };
             return menu;
         }
         void RaiseTrayMenu(Forms.ContextMenuStrip menu) {
@@ -937,12 +924,9 @@ namespace NullHour {
             return Drawing.Color.FromArgb((int)Math.Round(color.R * intensity), (int)Math.Round(color.G * intensity), (int)Math.Round(color.B * intensity));
         }
         void RefreshTrayMenu() {
-            if (tray != null) RefreshMenu(tray.ContextMenuStrip);
-        }
-        void RefreshMenu(Forms.ContextMenuStrip menu) {
+            var menu = tray == null ? null : tray.ContextMenuStrip;
             if (menu == null) return;
             menu.ForeColor = MenuColor("Green");
-            foreach (string mode in new[] { "timer", "stopwatch", "alarm" }) ((Forms.ToolStripMenuItem)menu.Items[mode]).Checked = false;
             ((Forms.ToolStripMenuItem)menu.Items["Lock"]).Checked = window.Topmost;
             if (menu.Items["Reload"] != null) menu.Items["Reload"].Enabled = !reloading;
             foreach (Forms.ToolStripItem item in menu.Items) item.ForeColor = MenuColor(item.Enabled ? "Green" : "Muted");
@@ -980,7 +964,6 @@ namespace NullHour {
         }
         void Tick(bool processCommands) {
             if (processCommands && shutdown != null && shutdown.WaitOne(0)) { Quit(); return; }
-            if (processCommands && signal != null && signal.WaitOne(0)) Show();
             CompleteIfNeeded(); CompleteAlarm(); Render();
             if ((DateTime.UtcNow - savedAt).TotalSeconds >= 10) Save();
             var glitch = engine.Mode == "stopwatch" ? Find<TextBlock>("StopwatchGlitchText") : Find<TextBlock>("GlitchText");
@@ -1067,7 +1050,7 @@ namespace NullHour {
                 window.TaskbarItemInfo.ProgressValue = taskbarProgress;
                 window.TaskbarItemInfo.Description = previewSummary;
             }
-            if (tray.ContextMenuStrip != null && tray.ContextMenuStrip.Visible) RefreshMenu(tray.ContextMenuStrip);
+            if (tray.ContextMenuStrip != null && tray.ContextMenuStrip.Visible) RefreshTrayMenu();
         }
         SolidColorBrush Brush(string color) {
             int index = Array.IndexOf(ThemeCatalog.All[0].Colors, color.ToUpperInvariant());

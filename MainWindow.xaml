@@ -359,7 +359,7 @@
                       ToolTip="Click to edit the alarm" AutomationProperties.Name="Edit alarm clock">
                 <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="336"><Grid>
                   <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="11" /></Grid.RowDefinitions>
-                  <TextBlock x:Name="AlarmClockText" Text="09:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
+                  <TextBlock x:Name="AlarmClockText" Text="00:00:00" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center">
                     <TextBlock.Effect><DropShadowEffect Color="{DynamicResource GlowColor}" BlurRadius="20" ShadowDepth="0" Opacity="0.2" /></TextBlock.Effect>
                   </TextBlock>
                   <Grid x:Name="AlarmClockUnits" Grid.Row="1" IsHitTestVisible="False">
