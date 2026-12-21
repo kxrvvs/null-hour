@@ -1,6 +1,6 @@
 # User guide
 
-null:hour combines a block countdown, a stopwatch with laps, and a one-off alarm. These three tools have independent state. You can start one, switch to another, and keep both running while the window is hidden.
+null:hour combines a block countdown, a stopwatch with laps, and multiple alarms. These three tools have independent state. You can start one, switch to another, and keep them running while the window is hidden.
 
 ## The window
 
@@ -8,9 +8,9 @@ The small title bar contains the app name and four controls. **LOCK** toggles st
 
 Click the larger green title or down arrow to switch modes. The dropdown lists only the other two modes. A suffix such as `TIMER://25:00` or `STOPWATCH://00:01:20` reflects that mode's clock, with `NULL` at zero. The choice of page does not affect the other clocks.
 
-The window defaults to 380 × 510 device-independent units, equivalent to pixels at 100% Windows scaling. Resizing is disabled by default. Unlock it in settings for a custom size, using the edges or corners. Its minimum size is 380 × 390. Locking resizing restores the default size, and unlocking restores the last custom dimensions.
+The window defaults to 380 × 510 device-independent units, equivalent to pixels at 100% Windows scaling. Resizing is disabled by default. Uncheck **Lock window size** in settings or choose **Unlock window size** from the title bar’s right-click menu to enable resizing. When unlocked, drag the edges or corners to resize. Its minimum size is 380 × 390. Locking and unlocking preserve the current dimensions, which are also restored when the app reopens. Use **Reset size** in settings to return to the default dimensions.
 
-When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. Right-click the tray icon to open the themed menu. It contains **Open null:hour**, **Lock on top**, a separator, the three mode buttons, another separator, **Settings**, **Reload null:hour**, a final separator and **Quit**. Reload saves sessions and preferences before handing off to a replacement instance. Taskbar and tray hover text lists only the currently running tools and their times. When all are idle, the hover text is `null:hour`.
+When stay-on-top is off, clicking outside the window hides it in the tray. Clicking the Windows taskbar is an exception. Click the tray icon once to restore the window. Right-click the tray icon to open the themed menu. It contains **Open null:hour**, **Lock on top**, a separator, the three mode buttons, another separator, **Settings**, **Reload null:hour**, a final separator and **Quit**. Reload saves sessions and preferences before handing off to a replacement instance. The tray hover panel shows `null:hour` above the running clocks, each on its own line. When all are idle, it normally shows only `null:hour`. The taskbar description lists the running tools and their times.
 
 The taskbar button uses the standard Windows context menu, including Pin/Unpin when available.
 
@@ -75,14 +75,14 @@ First pass | split +00:00:45 | elapsed 00:01:05
 
 ![Alarm in the time-of-day entry mode](screenshots/alarm.png)
 
-The Alarm provides two ways to set a one-off notification. The two options retain their own editable clock values until changed or reset.
+The Alarm page provides two ways to schedule a notification. You can schedule multiple alarms at once.
 
 | Option | Meaning | Example |
 | --- | --- | --- |
 | **AT A TIME** | A local time of day using a 24-hour entry clock. If that time has already passed today, it schedules for tomorrow. The initial draft is `00:00:00`. | `21:30:15` schedules 9:30:15 PM. |
 | **IN EXACTLY** | A relative duration counted from the moment the alarm is set. The initial draft is zero (`00:00:00`). | `00:30:00` schedules an alarm in 30 minutes; `00:00:30` schedules one in 30 seconds. |
 
-Click an option, then click the main clock to edit its hours, minutes and seconds inline. Each field has a small `H`, `m` or `s` label. Tab or Enter advances to the next field, and Shift+Tab moves backwards. Enter from seconds sets an alarm. Click away to save a valid draft, or use Escape to cancel editing. You can also drag the hours, minutes and seconds up/right or down/left while the alarm is idle.
+Click an option, then click the main clock to edit its hours, minutes and seconds inline. Each field has a small `H`, `m` or `s` label. Tab or Enter advances to the next field, and Shift+Tab moves backwards. Enter from seconds sets an alarm. Click away to retain a valid draft, or use Escape to cancel editing. You can also drag the hours, minutes and seconds up/right or down/left.
 
 - Time-of-day hours range from 00 to 23, and minutes and seconds range from 00 to 59. Dragging wraps across midnight. `00:00:00` is a valid midnight alarm.
 - Relative delays support a range from `00:00:00` through `60:60:60`. A zero delay can be saved but cannot arm an alarm. A valid nonzero delay is required to start it. The idle clock always shows hours, minutes and seconds, including zero seconds. Each field accepts values from 00 to 60.
@@ -91,7 +91,9 @@ Press **SET ALARM**, double-click the main clock or its inline fields, or double
 
 Double-click shortcuts ignore zero drafts in both alarm options. To schedule midnight explicitly, use **SET ALARM** with `00:00` in **AT A TIME**.
 
-When an alarm is armed, press **CANCEL** to stop it. When idle, the same button becomes **RESET** and clears the selected option's clock to zero. Resetting one option preserves the value stored for the other. The app allows one armed alarm at a time.
+Use the wide **+** button below the clock to add another alarm. With multiple alarms, their live countdown buttons appear in rows of two. Select a countdown to edit its time, then press **SAVE ALARM**. Press **CANCEL** to remove the selected alarm. Hover over the tray icon to see every running alarm.
+
+When idle, **RESET** clears the selected option's clock to zero. Resetting one option preserves the value stored for the other.
 
 ## Settings
 
@@ -101,7 +103,7 @@ Open the gear icon to change settings. Every change applies and saves immediatel
 | --- | --- | --- |
 | Start minimized with Windows | On at first launch | Starts null:hour when you sign in, minimized and without taking focus. |
 | Default startup page | Timer | The page to show on a launch or restore when none of the tools has a session that takes priority. Choices are Timer, Stopwatch and Alarm. |
-| Unlock window resizing | Off | Allows resizing from the edges and corners and remembers the custom window dimensions. |
+| Lock window size | On | Uncheck to resize from the edges and corners. Locking preserves the current dimensions. |
 | Timer and alarm sounds | On | Plays Windows system sounds for a completion or an alarm. |
 | Glow + subtle glitch | On | Controls clock glow and occasional Timer and Stopwatch glitch effects. |
 | Phosphor color | Phosphor Green | Click one of the eight colored squares at the bottom to choose Phosphor Green, Neon Red, Electric Blue, Solar Yellow, Neon Purple, Neon Pink, Plasma Orange or White. Every theme keeps the black background. The interface and tray icon change immediately. The selected square is outlined. Hover over a square to see its name. |
@@ -145,9 +147,9 @@ The local data directory can be deleted separately to permanently remove setting
 | --- | --- |
 | The window disappeared | It may have hidden in the tray. Click the green icon, including in the hidden-icons area, to restore it. Use **LOCK** if you want it to remain visible. |
 | Start or Set Alarm is unavailable | The relevant countdown or delay must have a positive duration, and invalid or active clock fields must be resolved. `00:00:00` remains valid for a time-of-day alarm at midnight. |
-| A clock cannot be edited | Pause the Timer or cancel the alarm before editing its main clock. |
+| A clock cannot be edited | Pause the Timer before editing its clock. Select an alarm countdown to edit an armed alarm. |
 | An alarm or Timer did not sound | Check that the app was running when the deadline arrived, sounds are enabled in its settings and Windows permits the notification and system sound. |
-| Resizing is unavailable | Enable **Unlock window resizing** and save configuration. |
+| Resizing is unavailable | Uncheck **Lock window size** in settings or choose **Unlock window size** from the title bar’s right-click menu. |
 | Another instance could not be closed | Choose **Quit** from the existing instance's tray menu and try opening the new executable again. |
 | Build reports access denied to `NullHour.exe` | Quit any running copy before rebuilding, then rerun the build command. |
 | Settings disappeared | Look for `state.json.bak` or a preserved `.corrupt-` file in the local data directory before starting a new session. |

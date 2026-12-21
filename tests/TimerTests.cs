@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization.Json;
 using NullHour;
 
@@ -11,6 +12,41 @@ class TimerTests {
             var serializer = new DataContractJsonSerializer(typeof(TimerEngine));
             serializer.WriteObject(stream, timer); stream.Position = 0;
             var restored = (TimerEngine)serializer.ReadObject(stream); restored.Normalize(); return restored;
+        }
+    }
+    static void TestMultipleAlarms(DateTime now) {
+        var timer = new TimerEngine();
+        timer.SetDuration(5); timer.Toggle(now); timer.ToggleStopwatch(now);
+        long first = timer.AddAlarm(now.AddMinutes(30), "delay", now);
+        long second = timer.AddAlarm(now.AddMinutes(10), "clock", now);
+        long third = timer.AddAlarm(now.AddMinutes(20), "delay", now);
+        Check(first > 0 && second > first && third > second && timer.GetAlarms().Count == 3, "Each alarm has a stable, distinct ID");
+        Check(timer.GetAlarm(second).Remaining(now.AddMinutes(2)) == 480, "Each alarm counts down independently");
+        Check(timer.UpdateAlarm(third, now.AddMinutes(25), "delay", now) && timer.GetAlarm(first).Deadline == now.AddMinutes(30) &&
+            timer.GetAlarm(second).Deadline == now.AddMinutes(10), "Editing one alarm preserves the others");
+        Check(!timer.UpdateAlarm(second, now, "delay", now) && timer.AddAlarm(now, "delay", now) == 0 &&
+            timer.GetAlarms().Count == 3, "Invalid deadlines leave all alarms intact");
+        var restored = RoundTrip(timer);
+        Check(restored.GetAlarms().Count == 3 && restored.GetAlarm(third).Deadline == now.AddMinutes(25) &&
+            restored.GetAlarm(second).Kind == "clock", "All alarm deadlines and IDs survive saving");
+        var due = restored.TakeDueAlarms(now.AddMinutes(10));
+        Check(due.Count == 1 && due[0].Id == second && restored.GetAlarms().Count == 2 &&
+            restored.TakeDueAlarms(now.AddMinutes(10)).Count == 0, "Only due alarms fire, once each");
+        Check(restored.RemoveAlarm(first) && restored.PrimaryAlarmId == third && restored.GetAlarm(third).Deadline == now.AddMinutes(25),
+            "Removing the primary alarm preserves the remaining alarm ID and deadline");
+        Check(restored.Running && restored.StopwatchRunning && restored.TakeDueAlarms(now.AddMinutes(30)).Single().Id == third &&
+            restored.GetAlarms().Count == 0, "Alarm completion leaves other clocks running");
+        using (var stream = new MemoryStream()) {
+            var old = new TimerEngine { DataVersion = 4 };
+            old.SetAlarm(now.AddMinutes(7), "clock", now);
+            var serializer = new DataContractJsonSerializer(typeof(TimerEngine));
+            serializer.WriteObject(stream, old);
+            string json = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+            using (var legacy = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json.Replace("\"PrimaryAlarmId\":1", "\"PrimaryAlarmId\":0")))) {
+                var migrated = (TimerEngine)serializer.ReadObject(legacy); migrated.Normalize();
+                Check(migrated.DataVersion == 5 && migrated.PrimaryAlarmId > 0 && migrated.GetAlarms().Single().Deadline == now.AddMinutes(7),
+                    "A version-four alarm receives an ID during migration");
+            }
         }
     }
     static void TestLapDeletion(DateTime now) {
@@ -67,6 +103,7 @@ class TimerTests {
         try {
             var now = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
             TestLapDeletion(now);
+            TestMultipleAlarms(now);
             var timer = new TimerEngine();
             Check(timer.Settings.Theme == ThemeCatalog.DefaultId && ThemeCatalog.All.Length == 8, "Phosphor Green is the default among eight themes");
             foreach (var theme in ThemeCatalog.All) {
@@ -304,7 +341,7 @@ class TimerTests {
             using (var legacy = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"Mode\":\"timer\",\"Remaining\":1200,\"Duration\":1500,\"ElapsedBefore\":80,\"Laps\":[{\"Name\":\"Lap 01\",\"TotalSeconds\":60,\"SplitSeconds\":60}]}"))) {
                 var oldTimer = (TimerEngine)new DataContractJsonSerializer(typeof(TimerEngine)).ReadObject(legacy);
                 oldTimer.Normalize();
-                Check(oldTimer.DataVersion == 4 && oldTimer.Duration == 1500 && oldTimer.Remaining == 1200 &&
+                Check(oldTimer.DataVersion == 5 && oldTimer.Duration == 1500 && oldTimer.Remaining == 1200 &&
                     oldTimer.StopwatchElapsedBefore == 80 && oldTimer.LastLapSeconds == 60 && oldTimer.Laps.Count == 1,
                     "Legacy mode migration preserves countdown and stopwatch timing and laps");
                 Check(oldTimer.Laps[0].Number == 1 && oldTimer.LapSequence == 1, "Existing saved laps receive stable lap numbers");
@@ -313,7 +350,7 @@ class TimerTests {
                 var serializer = new DataContractJsonSerializer(typeof(TimerEngine));
                 var previous = (TimerEngine)serializer.ReadObject(legacy);
                 previous.Normalize();
-                Check(previous.DataVersion == 4 && previous.Duration == 1500 && previous.Remaining == 1200 &&
+                Check(previous.DataVersion == 5 && previous.Duration == 1500 && previous.Remaining == 1200 &&
                     previous.StopwatchElapsedBefore == 90 && previous.PreferredMode(now) == "stopwatch",
                     "Version-two state keeps its sessions and selects a page from current activity");
                 using (var updated = new MemoryStream()) {

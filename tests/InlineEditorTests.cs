@@ -467,6 +467,69 @@ namespace NullHour.Tests {
             typeof(MouseButtonEventArgs).GetProperty("ClickCount").GetSetMethod(true).Invoke(args, new object[] { 2 });
             area.RaiseEvent(args);
         }
+        static void TestMultipleAlarmControls(string markup, string directory, string renderDirectory) {
+            Window window;
+            using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
+            var desktop = new Desktop(null, false, directory); var engine = new TimerEngine { Mode = "alarm" };
+            SetField(desktop, "window", window); SetField(desktop, "engine", engine);
+            using (var tray = new System.Windows.Forms.NotifyIcon())
+            using (var hover = new TrayHoverWindow(tray)) {
+                SetField(desktop, "tray", tray); SetField(desktop, "trayHover", hover);
+                window.TaskbarItemInfo = new TaskbarItemInfo();
+                Call(desktop, "Wire"); Call(desktop, "UpdateModeView"); Call(desktop, "Render");
+                var panel = Named<StackPanel>(window, "AlarmButtonsPanel");
+                var add = Named<Button>(window, "AddAlarmButton");
+                Check(panel.Children.Count == 0 && (string)add.Content == "+", "An empty alarm list offers a wide add button");
+                Click(Named<Button>(window, "AlarmDelayModeButton"));
+                Click(add); TimeFields(window, true, "00", "10", "00"); KeyPress(Field(window, true, "Seconds"), Key.Enter);
+                Check(engine.GetAlarms().Count == 1 && panel.Children.Count == 0, "One alarm leaves only the add button in the list area");
+                for (int minutes = 20; minutes <= 40; minutes += 10) {
+                    Click(add); TimeFields(window, true, "00", minutes.ToString("00"), "00"); KeyPress(Field(window, true, "Seconds"), Key.Enter);
+                }
+                Check(engine.GetAlarms().Count == 4 && panel.Children.Count == 2, "Four alarms are arranged in two rows");
+                foreach (Grid row in panel.Children) {
+                    Check(row.Children.Count == 2, "Each alarm row contains two buttons");
+                    foreach (Button button in row.Children)
+                        Check(((string)button.Content).StartsWith("in ") && Grid.GetColumn(button) < 2, "Alarm buttons show live countdowns");
+                }
+                Check(hover.Controls["Clock4"].Text.StartsWith("ALARM 04 ") && window.Title.Contains("ALARM 04 "),
+                    "Tray hover and taskbar include alarms beyond the first three clocks");
+                var root = (FrameworkElement)window.Content; var size = new Size(380, 510);
+                root.Measure(size); root.Arrange(new Rect(new Point(), size)); root.UpdateLayout();
+                Check(add.ActualWidth > size.Width / 2 && ((Grid)panel.Children[0]).ActualWidth > size.Width / 2,
+                    "The add button spans the list width and the alarm rows fit the default window");
+                if (renderDirectory != null) SavePreview(root, size, Path.Combine(renderDirectory, "multiple-alarms-380.png"));
+                var alarms = engine.GetAlarms(); var firstDeadline = alarms[0].Deadline; var secondDeadline = alarms[1].Deadline;
+                var secondButton = (Button)((Grid)panel.Children[0]).Children[1];
+                Click(secondButton);
+                Check(Editor(window, true).Visibility == Visibility.Visible && Field(window, true, "Minutes").Text == "20",
+                    "Selecting an alarm opens its own time fields");
+                TimeFields(window, true, "00", "25", "00");
+                Click(Named<Button>(window, "AlarmClockModeButton"));
+                int clockSeconds = engine.Settings.AlarmClockSeconds;
+                int expectedClockSeconds = (int)DateTime.Now.AddMinutes(25).TimeOfDay.TotalSeconds;
+                int difference = Math.Abs(clockSeconds - expectedClockSeconds);
+                Check(Math.Min(difference, 86400 - difference) <= 2, "Switching modes converts the current draft time");
+                Click(Named<Button>(window, "AlarmDelayModeButton"));
+                Check(engine.Settings.AlarmDelaySeconds == 1500, "Switching back preserves the edited delay");
+                Click(Named<Button>(window, "SetAlarmButton"));
+                Check(engine.GetAlarm(alarms[0].Id).Deadline == firstDeadline && engine.GetAlarm(alarms[1].Id).Deadline > secondDeadline &&
+                    engine.GetAlarms().Count == 4, "Saving edits only the selected alarm");
+                Click(add); KeyPress(Field(window, true, "Hours"), Key.Escape);
+                Check(engine.GetAlarms().Count == 4 && Editor(window, true).Visibility == Visibility.Collapsed,
+                    "Cancelling a new draft preserves all scheduled alarms");
+                var now = DateTime.UtcNow;
+                for (int i = 0; i < 12; i++) engine.AddAlarm(now.AddHours(1).AddMinutes(i), "delay", now);
+                Call(desktop, "Render");
+                Check(hover.Controls["Clock16"].Text.StartsWith("ALARM 16 ") && window.Title.Contains("ALARM 16 "),
+                    "Long alarm lists remain complete in the hover panel and window title");
+                Check(window.TaskbarItemInfo.Description.Length <= 255 && window.TaskbarItemInfo.Description.EndsWith("..."),
+                    "The taskbar description stays within the Windows tooltip buffer");
+                foreach (var alarm in engine.GetAlarms().Skip(1).ToArray()) engine.RemoveAlarm(alarm.Id);
+                Call(desktop, "Render");
+                Check(panel.Children.Count == 0 && hover.Controls["Clock16"].Text == "", "Removing alarms clears stale buttons and hover lines");
+            }
+        }
         static void TestAlarmClock(string markup, string directory, string renderDirectory) {
             Window window;
             using (var stream = File.OpenRead(markup)) window = (Window)XamlReader.Load(stream);
@@ -500,7 +563,12 @@ namespace NullHour.Tests {
                     "Enter from alarm minutes advances to seconds without arming");
                 KeyPress(Field(window, true, "Seconds"), Key.Enter);
                 Check(engine.AlarmArmed && engine.AlarmDeadline.ToLocalTime().TimeOfDay == new TimeSpan(21, 30, 0), "Enter from seconds arms the entered alarm");
-                Check(!button.IsEnabled, "Armed alarms cannot be edited");
+                Check(button.IsEnabled, "An armed alarm can be edited");
+                var originalDeadline = engine.AlarmDeadline;
+                Click(button);
+                Check(Editor(window, true).Visibility == Visibility.Visible && engine.AlarmDeadline == originalDeadline,
+                    "Editing an armed alarm leaves its deadline running");
+                KeyPress(Field(window, true, "Hours"), Key.Escape);
                 Click(Named<Button>(window, "CancelAlarmButton"));
                 Click(Named<Button>(window, "AlarmDelayModeButton"));
                 Check(label.Text == "00:00:00" && engine.Settings.AlarmDelaySeconds == 0, "Delay mode defaults to zero");
@@ -553,7 +621,7 @@ namespace NullHour.Tests {
                     "Reset clears the delay and any inline editor without changing the clock-time draft");
                 engine.Settings.AlarmDelaySeconds = 90;
                 Click(Named<Button>(window, "AlarmClockModeButton")); Click(Named<Button>(window, "SetAlarmButton"));
-                Check(engine.AlarmArmed && (string)cancelOrReset.Content == "CANCEL", "An armed alarm offers Cancel");
+                Check(engine.AlarmArmed && (string)cancelOrReset.Content == "CANCEL ALARM", "An armed alarm offers Cancel Alarm");
                 Click(cancelOrReset);
                 Check(!engine.AlarmArmed && engine.Settings.AlarmClockSeconds == 77400 && (string)cancelOrReset.Content == "RESET",
                     "Cancel stops the alarm and switches the button to Reset");
@@ -766,12 +834,12 @@ namespace NullHour.Tests {
                 Named<ComboBox>(window, "StartupModeSelector").SelectedValue = "alarm";
                 Check(SavedState(directory).Settings.DragSensitivity == 9 && SavedState(directory).Settings.StartupMode == "alarm",
                     "Sensitivity and startup page save as they change");
-                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = true;
+                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = false;
                 Check(window.ResizeMode == ResizeMode.CanResizeWithGrip && SavedState(directory).Settings.WindowSizeUnlocked,
                     "Unlocking window size applies and saves immediately");
                 var resetSize = Named<Button>(window, "ResetWindowSizeButton");
                 engine.Settings.WindowWidth = 640; engine.Settings.WindowHeight = 620;
-                Call(desktop, "ApplyWindowSizing");
+                Call(desktop, "RestoreWindowSize");
                 Click(resetSize);
                 var savedSize = SavedState(directory).Settings;
                 Check(window.Width == Settings.DefaultWindowWidth && window.Height == Settings.DefaultWindowHeight &&
@@ -779,18 +847,20 @@ namespace NullHour.Tests {
                     savedSize.WindowWidth == Settings.DefaultWindowWidth && savedSize.WindowHeight == Settings.DefaultWindowHeight &&
                     overlay.Visibility == Visibility.Visible, "Resetting a custom size applies and saves the defaults without leaving settings or locking resizing");
                 engine.Settings.WindowWidth = 640; engine.Settings.WindowHeight = 620;
-                Call(desktop, "ApplyWindowSizing");
-                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = false;
-                Check(window.ResizeMode == ResizeMode.NoResize && !SavedState(directory).Settings.WindowSizeUnlocked,
-                    "Locking window size applies and saves immediately");
+                Call(desktop, "RestoreWindowSize");
+                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = true;
+                savedSize = SavedState(directory).Settings;
+                Check(window.ResizeMode == ResizeMode.NoResize && !savedSize.WindowSizeUnlocked &&
+                    window.Width == 640 && window.Height == 620 && savedSize.WindowWidth == 640 && savedSize.WindowHeight == 620,
+                    "Locking window size preserves and saves the current dimensions");
                 Click(resetSize);
                 savedSize = SavedState(directory).Settings;
                 Check(!savedSize.WindowSizeUnlocked && savedSize.WindowWidth == Settings.DefaultWindowWidth &&
                     savedSize.WindowHeight == Settings.DefaultWindowHeight, "Resetting while locked clears the remembered custom size");
-                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = true;
+                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = false;
                 Check(window.Width == Settings.DefaultWindowWidth && window.Height == Settings.DefaultWindowHeight,
                     "Unlocking after a reset restores the default size");
-                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = false;
+                Named<CheckBox>(window, "WindowSizeCheck").IsChecked = true;
                 Check(startupWrites == 0, "Unrelated settings never write Windows startup registration");
                 var startupCheck = Named<CheckBox>(window, "StartupCheck");
                 bool previousStartup = startupCheck.IsChecked == true;
@@ -965,15 +1035,17 @@ namespace NullHour.Tests {
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             window.TaskbarItemInfo = new TaskbarItemInfo();
             using (var tray = new System.Windows.Forms.NotifyIcon())
+            using (var hover = new TrayHoverWindow(tray))
             {
                 SetField(desktop, "tray", tray);
+                SetField(desktop, "trayHover", hover);
                 Call(desktop, "Wire"); Call(desktop, "UpdateModeView"); Call(desktop, "Render");
                 var selector = Named<ComboBox>(window, "ModeSelector"); selector.ApplyTemplate();
                 string[] modes = { "TIMER", "STOPWATCH", "ALARM" };
                 for (int i = 0; i < 3; i++) Check((string)((ComboBoxItem)selector.Items[i]).Content == modes[i] + "://NULL",
                     "Clocks with no time retain NULL in the mode menu");
-                Check(window.Title == "null:hour" && tray.Text == "null:hour" && window.TaskbarItemInfo.Description == "null:hour",
-                    "Idle taskbar and tray show only the app name");
+                Check(window.Title == "null:hour" && hover.Controls["Title"].Text == "null:hour" && window.TaskbarItemInfo.Description == "null:hour",
+                    "Idle taskbar and tray hover show only the app name");
                 engine.SetTimerClock(90); engine.StopwatchElapsedBefore = 65; engine.Settings.AlarmClockSeconds = 9 * 3600;
                 Call(desktop, "Render");
                 Check((string)selector.SelectionBoxItem == "TIMER://01:30", "The selected mode title updates when its clock changes");
@@ -990,6 +1062,7 @@ namespace NullHour.Tests {
                     var now = DateTime.UtcNow;
                     engine.Running = (mask & 1) != 0; engine.Deadline = now.AddSeconds(90);
                     engine.StopwatchRunning = (mask & 2) != 0; engine.StopwatchElapsedStartedUtc = now;
+                    engine.PrimaryAlarmId = 1; engine.AlarmSequence = 1;
                     engine.AlarmArmed = (mask & 4) != 0; engine.AlarmDeadline = now.AddMinutes(10); engine.AlarmDuration = 600;
                     Call(desktop, "Render");
                     var activeClocks = new System.Collections.Generic.List<string>();
@@ -997,9 +1070,28 @@ namespace NullHour.Tests {
                     if (engine.StopwatchRunning) activeClocks.Add("STOPWATCH " + Named<TextBlock>(window, "StopwatchText").Text);
                     if (engine.AlarmArmed) activeClocks.Add("ALARM " + Named<TextBlock>(window, "AlarmClockText").Text);
                     string expected = activeClocks.Count == 0 ? "null:hour" : string.Join(" / ", activeClocks);
-                    Check(window.Title == expected && tray.Text == expected && window.TaskbarItemInfo.Description == expected,
-                        "Taskbar and tray include exactly the running services for combination " + mask);
+                    Check(window.Title == expected && window.TaskbarItemInfo.Description == expected,
+                        "Taskbar includes exactly the running services for combination " + mask);
+                    var heading = hover.Controls["Title"];
+                    Check(heading.Text == "null:hour", "Tray hover keeps the app name as its title for combination " + mask);
+                    var previous = heading;
+                    for (int i = 0; i < 3; i++) {
+                        var line = hover.Controls["Clock" + (i + 1)];
+                        Check(line.Text == (i < activeClocks.Count ? activeClocks[i] : ""),
+                            "Tray hover lists only running clocks for combination " + mask);
+                        if (i < activeClocks.Count) {
+                            Check(line.Left == heading.Left && line.Top >= previous.Bottom,
+                                "Tray hover clocks are vertically stacked below the title for combination " + mask);
+                            previous = line;
+                        }
+                    }
                 }
+                engine.AddAlarm(DateTime.UtcNow.AddMinutes(20), "delay", DateTime.UtcNow);
+                Call(desktop, "Render");
+                Check(hover.Controls["Clock3"].Text.StartsWith("ALARM 01 ") && hover.Controls["Clock4"].Text.StartsWith("ALARM 02 ") &&
+                    hover.Controls["Clock4"].Top >= hover.Controls["Clock3"].Bottom,
+                    "Multiple alarms each have a separate line in the tray hover");
+                engine.AdditionalAlarms.Clear();
                 engine.Running = false; engine.StopwatchRunning = false; engine.AlarmArmed = false;
                 selector.SelectedIndex = 0; Click(Named<Button>(window, "TimerClockButton"));
                 Field(window, false, "Minutes").Text = "12";
@@ -1030,18 +1122,51 @@ namespace NullHour.Tests {
             SetField(desktop, "window", window); SetField(desktop, "engine", engine);
             var chrome = new WindowChrome { ResizeBorderThickness = new Thickness(0) };
             WindowChrome.SetWindowChrome(window, chrome);
-            Call(desktop, "ApplyWindowSizing");
+            Call(desktop, "RestoreWindowSize"); Call(desktop, "ApplyWindowSizing"); Call(desktop, "Wire");
             Check(window.Width == window.MinWidth && window.Height == Settings.DefaultWindowHeight && window.ResizeMode == ResizeMode.NoResize &&
                 chrome.ResizeBorderThickness.Left == 0, "Window starts locked at its minimum width");
-            engine.Settings.WindowSizeUnlocked = true; engine.Settings.WindowWidth = 640; engine.Settings.WindowHeight = 620;
-            Call(desktop, "ApplyWindowSizing");
-            Check(window.Width == 640 && window.Height == 620 && window.ResizeMode == ResizeMode.CanResizeWithGrip &&
-                chrome.ResizeBorderThickness.Left > 0, "Unlocking restores the saved size and resize edges");
-            engine.Settings.WindowSizeUnlocked = false; Call(desktop, "ApplyWindowSizing");
-            Check(window.Width == 380 && window.Height == 510 && window.ResizeMode == ResizeMode.NoResize &&
-                engine.Settings.WindowWidth == 640, "Locking restores the default size and remembers the unlocked size");
+            var menu = Named<Border>(window, "TitleBar").ContextMenu;
+            var item = (MenuItem)menu.Items[0];
+            var sizeCheck = Named<CheckBox>(window, "WindowSizeCheck");
+            Check((string)item.Header == "Unlock window size" && (string)sizeCheck.Content == "Lock window size" && sizeCheck.IsChecked == true,
+                "The menu offers to unlock and settings show the locked state");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(window.Width == 380 && window.Height == 510 && window.ResizeMode == ResizeMode.CanResizeWithGrip &&
+                chrome.ResizeBorderThickness.Left > 0 && SavedState(directory).Settings.WindowSizeUnlocked,
+                "Title bar unlocks resizing without changing the size");
+            Check((string)item.Header == "Lock window size" && (string)sizeCheck.Content == "Lock window size" && sizeCheck.IsChecked == false,
+                "The menu offers to lock and settings show the unlocked state");
+            window.Width = 640; window.Height = 620;
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var saved = SavedState(directory).Settings;
+            Check(window.Width == 640 && window.Height == 620 && window.ResizeMode == ResizeMode.NoResize &&
+                chrome.ResizeBorderThickness.Left == 0 && !saved.WindowSizeUnlocked && saved.WindowWidth == 640 && saved.WindowHeight == 620,
+                "Title bar locks and saves the current dimensions");
+            Window restored;
+            using (var stream = File.OpenRead(markup)) restored = (Window)XamlReader.Load(stream);
+            var restoredDesktop = new Desktop(null, false, directory);
+            SetField(restoredDesktop, "window", restored); SetField(restoredDesktop, "engine", SavedState(directory));
+            Call(restoredDesktop, "RestoreWindowSize"); Call(restoredDesktop, "ApplyWindowSizing");
+            Check(restored.Width == 640 && restored.Height == 620 && restored.ResizeMode == ResizeMode.NoResize,
+                "A locked custom size is restored on startup");
+            Check((string)((MenuItem)Named<Border>(restored, "TitleBar").ContextMenu.Items[0]).Header == "Unlock window size" &&
+                (string)Named<CheckBox>(restored, "WindowSizeCheck").Content == "Lock window size" &&
+                Named<CheckBox>(restored, "WindowSizeCheck").IsChecked == true,
+                "Restored controls offer the correct action");
             Call(desktop, "OpenSettings");
-            Check(Named<CheckBox>(window, "WindowSizeCheck").IsChecked == false, "Settings shows the current window lock state");
+            Check((string)sizeCheck.Content == "Lock window size" && sizeCheck.IsChecked == true, "Settings shows the locked state");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(window.Width == 640 && window.Height == 620 && window.ResizeMode == ResizeMode.CanResizeWithGrip &&
+                (string)sizeCheck.Content == "Lock window size" && sizeCheck.IsChecked == false, "Title bar unlocks without resizing and syncs settings");
+            sizeCheck.IsChecked = true;
+            saved = SavedState(directory).Settings;
+            Check(window.Width == 640 && window.Height == 620 && !saved.WindowSizeUnlocked && saved.WindowWidth == 640 && saved.WindowHeight == 620,
+                "Settings can lock the same size without changing it");
+            Check((string)item.Header == "Unlock window size" && (string)sizeCheck.Content == "Lock window size" && sizeCheck.IsChecked == true,
+                "Locking in settings updates the menu and keeps the checkbox label");
+            sizeCheck.IsChecked = false;
+            Check((string)item.Header == "Lock window size" && (string)sizeCheck.Content == "Lock window size" && sizeCheck.IsChecked == false &&
+                window.ResizeMode == ResizeMode.CanResizeWithGrip, "Unlocking in settings updates the menu and keeps the checkbox label");
         }
         static void TestTimerClock(string markup, string directory) {
             Window window;
@@ -1234,6 +1359,7 @@ namespace NullHour.Tests {
                 TestModeSummaries(args[0], directory);
                 TestTimerClock(args[0], directory);
                 TestAlarmClock(args[0], directory, args.Length > 1 ? args[1] : null);
+                TestMultipleAlarmControls(args[0], directory, args.Length > 1 ? args[1] : null);
                 TestClockMouseRelease(args[0], directory);
                 TestOmnidirectionalDragging(args[0], directory);
                 TestInteractionsAndLayout(args[0], directory, args.Length > 1 ? args[1] : null);

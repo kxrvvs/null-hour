@@ -70,13 +70,21 @@ namespace NullHour {
         [DataMember] public double SplitSeconds;
     }
     [DataContract]
+    public class AlarmEntry {
+        [DataMember] public long Id;
+        [DataMember] public DateTime Deadline;
+        [DataMember] public double Duration;
+        [DataMember] public string Kind;
+        public double Remaining(DateTime now) { return Math.Max(0, (Deadline - now).TotalSeconds); }
+    }
+    [DataContract]
     public class TimerEngine {
         const int MaxHours = 60;
         const int MaxMinutesOrSeconds = 60;
         public const int MaxTimerSeconds = MaxHours * 3600 + MaxMinutesOrSeconds * 60 + MaxMinutesOrSeconds;
         public const int MaxTimerMinutes = MaxTimerSeconds / 60;
         public const int MaxAlarmDelaySeconds = MaxTimerSeconds;
-        [DataMember] public int DataVersion = 4;
+        [DataMember] public int DataVersion = 5;
         [DataMember] public Settings Settings = new Settings();
         public string Mode = "timer";
         [DataMember(Name = "Mode", EmitDefaultValue = false)] private string legacyMode;
@@ -96,6 +104,9 @@ namespace NullHour {
         [DataMember] public DateTime AlarmDeadline;
         [DataMember] public double AlarmDuration;
         [DataMember] public string AlarmKind = "delay";
+        [DataMember] public long PrimaryAlarmId;
+        [DataMember] public long AlarmSequence;
+        [DataMember] public List<AlarmEntry> AdditionalAlarms = new List<AlarmEntry>();
         public void Normalize() {
             if (Settings == null) Settings = new Settings();
             Settings.Validate();
@@ -113,8 +124,8 @@ namespace NullHour {
             legacyMode = null;
             if (DataVersion < 4) {
                 if (Settings.AlarmDelaySeconds == 1) Settings.AlarmDelaySeconds = 0;
-                DataVersion = 4;
             }
+            if (DataVersion < 5) DataVersion = 5;
             if (Mode != "timer" && Mode != "stopwatch" && Mode != "alarm") Mode = "timer";
             if (Duration < 0 || Duration > MaxTimerSeconds || double.IsNaN(Duration) || double.IsInfinity(Duration)) Duration = Settings.DurationMinutes * 60;
             Duration = Math.Round(Duration, MidpointRounding.AwayFromZero);
@@ -130,6 +141,22 @@ namespace NullHour {
             LastLapSeconds = Math.Min(LastLapSeconds, StopwatchElapsedBefore + (StopwatchRunning ? 31536000 : 0));
             if (AlarmKind != "clock" && AlarmKind != "delay") AlarmKind = "delay";
             if (double.IsNaN(AlarmDuration) || double.IsInfinity(AlarmDuration) || AlarmDuration < 0) AlarmDuration = 0;
+            if (AdditionalAlarms == null) AdditionalAlarms = new List<AlarmEntry>();
+            AdditionalAlarms.RemoveAll(a => a == null || a.Deadline == default(DateTime));
+            var ids = new HashSet<long>();
+            if (AlarmArmed) {
+                if (PrimaryAlarmId <= 0) PrimaryAlarmId = 1;
+                ids.Add(PrimaryAlarmId); AlarmSequence = Math.Max(AlarmSequence, PrimaryAlarmId);
+            } else PrimaryAlarmId = 0;
+            foreach (var alarm in AdditionalAlarms) {
+                if (alarm.Id <= 0 || !ids.Add(alarm.Id)) {
+                    do { alarm.Id = ++AlarmSequence; } while (!ids.Add(alarm.Id));
+                }
+                AlarmSequence = Math.Max(AlarmSequence, alarm.Id);
+                if (alarm.Kind != "clock") alarm.Kind = "delay";
+                if (double.IsNaN(alarm.Duration) || double.IsInfinity(alarm.Duration) || alarm.Duration < 0) alarm.Duration = 0;
+            }
+            if (!AlarmArmed && AdditionalAlarms.Count > 0) PromoteAlarm();
         }
         void SyncDurationSettings() {
             int seconds = (int)Duration;
@@ -152,10 +179,12 @@ namespace NullHour {
         }
         public bool AdjustAlarmClock(int initialSeconds, int field, int steps, bool timeOfDay) {
             if (AlarmArmed) return false;
+            AdjustAlarmDraft(initialSeconds, field, steps, timeOfDay); return true;
+        }
+        public void AdjustAlarmDraft(int initialSeconds, int field, int steps, bool timeOfDay) {
             long adjusted = initialSeconds + (long)steps * (field == 0 ? 3600 : field == 1 ? 60 : 1);
             if (timeOfDay) Settings.AlarmClockSeconds = (int)((adjusted % 86400 + 86400) % 86400);
             else Settings.AlarmDelaySeconds = (int)Math.Max(0, Math.Min(MaxAlarmDelaySeconds, adjusted));
-            return true;
         }
         public void ResetTimer() {
             Running = false; Remaining = Duration; ElapsedBefore = 0;
@@ -163,7 +192,7 @@ namespace NullHour {
         public string PreferredMode(DateTime now) {
             if ((Running && Deadline > now) || (!Running && ElapsedBefore > 0 && Remaining > 0)) return "timer";
             if (StopwatchRunning || StopwatchElapsedBefore > 0 || Laps.Count > 0) return "stopwatch";
-            if (AlarmArmed && AlarmDeadline > now) return "alarm";
+            if (GetAlarms().Exists(a => a.Deadline > now)) return "alarm";
             return Settings.StartupMode;
         }
         public static string FormatTimerClock(int seconds) {
@@ -249,13 +278,54 @@ namespace NullHour {
         public void SetAlarm(DateTime when, string kind, DateTime now) {
             double duration = (when - now).TotalSeconds;
             if (duration <= 0 || (kind != "clock" && duration > MaxAlarmDelaySeconds)) return;
+            if (!AlarmArmed) PrimaryAlarmId = ++AlarmSequence;
             AlarmDeadline = when; AlarmDuration = Math.Max(1, duration); AlarmKind = kind == "clock" ? "clock" : "delay"; AlarmArmed = true;
         }
-        public void CancelAlarm() { AlarmArmed = false; }
+        public List<AlarmEntry> GetAlarms() {
+            var alarms = new List<AlarmEntry>();
+            if (AlarmArmed) alarms.Add(new AlarmEntry { Id = PrimaryAlarmId, Deadline = AlarmDeadline, Duration = AlarmDuration, Kind = AlarmKind });
+            if (AdditionalAlarms != null) alarms.AddRange(AdditionalAlarms);
+            return alarms;
+        }
+        public AlarmEntry GetAlarm(long id) { return id > 0 ? GetAlarms().Find(a => a.Id == id) : null; }
+        public long AddAlarm(DateTime when, string kind, DateTime now) {
+            double duration = (when - now).TotalSeconds;
+            if (duration <= 0 || (kind != "clock" && duration > MaxAlarmDelaySeconds)) return 0;
+            if (!AlarmArmed) { SetAlarm(when, kind, now); return PrimaryAlarmId; }
+            if (AdditionalAlarms == null) AdditionalAlarms = new List<AlarmEntry>();
+            var alarm = new AlarmEntry { Id = ++AlarmSequence, Deadline = when, Duration = Math.Max(1, duration), Kind = kind == "clock" ? "clock" : "delay" };
+            AdditionalAlarms.Add(alarm); return alarm.Id;
+        }
+        public bool UpdateAlarm(long id, DateTime when, string kind, DateTime now) {
+            double duration = (when - now).TotalSeconds;
+            if (duration <= 0 || (kind != "clock" && duration > MaxAlarmDelaySeconds) || GetAlarm(id) == null) return false;
+            if (id == PrimaryAlarmId) { SetAlarm(when, kind, now); return true; }
+            var alarm = AdditionalAlarms.Find(a => a.Id == id);
+            alarm.Deadline = when; alarm.Duration = Math.Max(1, duration); alarm.Kind = kind == "clock" ? "clock" : "delay";
+            return true;
+        }
+        void PromoteAlarm() {
+            var next = AdditionalAlarms[0]; AdditionalAlarms.RemoveAt(0);
+            PrimaryAlarmId = next.Id; AlarmDeadline = next.Deadline; AlarmDuration = next.Duration; AlarmKind = next.Kind; AlarmArmed = true;
+        }
+        public bool RemoveAlarm(long id) {
+            if (id <= 0) return false;
+            if (AlarmArmed && id == PrimaryAlarmId) {
+                AlarmArmed = false; PrimaryAlarmId = 0;
+                if (AdditionalAlarms != null && AdditionalAlarms.Count > 0) PromoteAlarm();
+                return true;
+            }
+            return AdditionalAlarms != null && AdditionalAlarms.RemoveAll(a => a.Id == id) > 0;
+        }
+        public void CancelAlarm() { RemoveAlarm(PrimaryAlarmId); }
         public double AlarmRemaining(DateTime now) { return AlarmArmed ? Math.Max(0, (AlarmDeadline - now).TotalSeconds) : 0; }
+        public List<AlarmEntry> TakeDueAlarms(DateTime now) {
+            var due = GetAlarms().FindAll(a => a.Deadline <= now);
+            foreach (var alarm in due) RemoveAlarm(alarm.Id);
+            return due;
+        }
         public bool TickAlarm(DateTime now) {
-            if (!AlarmArmed || AlarmRemaining(now) > 0) return false;
-            AlarmArmed = false; return true;
+            return TakeDueAlarms(now).Count > 0;
         }
         public bool Tick(DateTime now) {
             if (!Running) return false;

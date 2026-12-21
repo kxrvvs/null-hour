@@ -24,7 +24,6 @@ namespace NullHour.Tests {
             string directory = Path.Combine(args[0], ".nullhour-instance-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             string marker = Path.Combine(directory, "saved.txt");
-            string legacy = Path.Combine(directory, "legacy"), current = Path.Combine(directory, "current");
             Process child = null;
             try {
                 using (var ready = new EventWaitHandle(false, EventResetMode.AutoReset, id + ".ready")) {
@@ -38,22 +37,12 @@ namespace NullHour.Tests {
                         if (!child.WaitForExit(5000) || child.ExitCode != 0) throw new Exception("Test owner did not exit cleanly.");
                     }
                 }
-                Directory.CreateDirectory(legacy);
-                File.WriteAllText(Path.Combine(legacy, "state.json"), "previous");
-                DesktopIntegration.MigrateState(legacy, current);
-                if (File.ReadAllText(Path.Combine(current, "state.json")) != "previous") throw new Exception("Legacy state was not migrated.");
-                File.WriteAllText(Path.Combine(current, "state.json"), "new");
-                DesktopIntegration.MigrateState(legacy, current);
-                if (File.ReadAllText(Path.Combine(current, "state.json")) != "new") throw new Exception("Existing state was overwritten.");
-                Console.WriteLine("Passed instance handoff and state migration checks.");
+                Console.WriteLine("Passed instance handoff checks.");
                 return 0;
             } catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
             finally {
                 if (child != null) { if (!child.HasExited) { child.Kill(); child.WaitForExit(); } child.Dispose(); }
-                foreach (string file in new[] { marker, Path.Combine(legacy, "state.json"), Path.Combine(current, "state.json") })
-                    if (File.Exists(file)) File.Delete(file);
-                if (Directory.Exists(legacy)) Directory.Delete(legacy);
-                if (Directory.Exists(current)) Directory.Delete(current);
+                if (File.Exists(marker)) File.Delete(marker);
                 Directory.Delete(directory);
             }
         }

@@ -27,7 +27,7 @@ null-hour/
     ProjectVersion.ps1     Version validation
   tests/
     TimerTests.cs          Timing and serialization tests
-    InstanceTests.cs       Process handoff and migration tests
+    InstanceTests.cs       Process handoff tests
     ModeSelectorTests.ps1  WPF dropdown tests
     InlineEditorTests.cs   Editing, interaction and layout tests
   docs/                    User and engineering documentation
@@ -95,7 +95,7 @@ No external test framework is installed. `test.ps1` compiles the C# test harness
 | Suite | Coverage |
 | --- | --- |
 | `TimerTests.cs` | Timer transitions, formatting and valid limits, preset changes, concurrent service state, stopwatch elapsed time, lap deletion and numbering, alarms, startup page priority, serialization and legacy migration. |
-| `InstanceTests.cs` | Cooperative process shutdown, saved-state handoff, legacy state copy and preservation of existing current state. |
+| `InstanceTests.cs` | Cooperative process shutdown and saved-state handoff. |
 | `ModeSelectorTests.ps1` | Borderless selector template, arrow, whole-title click target, selection labels and hiding the currently selected item. |
 | `InlineEditorTests.cs` | WPF clock, preset and lap editing, keyboard and drag gestures, alarm controls, double-click actions, live summaries, preferred-mode selection, window sizing, bottom alignment and monitor docking. |
 | `ConcurrentBuildTests.ps1` | Two simultaneous builds targeting the same output directory and validation of the resulting executable. |

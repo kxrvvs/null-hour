@@ -16,7 +16,7 @@ Screenshots are rendered from the application with sample data at its default wi
 | --- | --- |
 | **Timer** | Countdown blocks up to `60:60:60`, four editable presets, inline clock editing, drag-to-adjust, double-click to start, pause and reset. |
 | **Stopwatch** | Start, stop and resume, named laps, individual lap deletion, split and total times, and plain-text session export. |
-| **Alarm** | Set a local clock time or a relative delay, edit the clock inline, view a live countdown and receive a Windows notification when it fires. |
+| **Alarm** | Set multiple local-time or relative-delay alarms, edit their live countdowns and receive Windows notifications when they fire. |
 | **Desktop integration** | A themed tray menu, single-click tray restore, automatic taskbar docking, multi-monitor positioning, stay-on-top control, live taskbar hover text and optional Windows startup. |
 | **Appearance** | Eight color themes on black, live color and intensity adjustment, optional glow and glitch effects, configurable drag sensitivity and unlocked window resizing. |
 | **Persistence** | Local settings, lap records and active clock states save automatically and survive application restarts. |
@@ -79,7 +79,7 @@ Click the mode title or its arrow to switch between Timer, Stopwatch and Alarm. 
 - Click a Timer preset to select it, or double-click to start it immediately.
 - Click an editable clock to type its time. Drag its number fields up or right to increase their values, and down or left to decrease them.
 - Click **LAP** in Stopwatch to record elapsed time and a split. Use the pencil to rename a lap or **×** to delete it.
-- In Alarm, choose **AT A TIME** or **IN EXACTLY**, then set the clock and press **SET ALARM**.
+- In Alarm, choose **AT A TIME** or **IN EXACTLY**, then press **SET ALARM**. Use **+** to add another alarm and select a countdown button to edit it. Hover over the tray icon to see all running alarms.
 - Click **LOCK** to keep the window on top. Click the gear beside it for settings. Clicking away otherwise hides the window in the tray.
 - Settings apply and save as you change them, with immediate color and intensity feedback.
 - Right-click the tray icon for the app menu. The taskbar button uses the Windows context menu.

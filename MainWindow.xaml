@@ -17,6 +17,23 @@
     <SolidColorBrush x:Key="Glitch" Color="#3FFF89" />
     <SolidColorBrush x:Key="Progress" Color="#65AE7A" />
     <Color x:Key="GlowColor">#59FF8D</Color>
+    <Style x:Key="TitleBarMenuItemStyle" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{DynamicResource Green}" />
+      <Setter Property="Background" Value="#000000" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter ContentSource="Header" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{DynamicResource HoverBackground}" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Green}" />
       <Setter Property="Background" Value="#000000" />
@@ -250,6 +267,20 @@
     <Grid Background="#000000">
       <Grid.RowDefinitions><RowDefinition Height="38" /><RowDefinition Height="*" /></Grid.RowDefinitions>
       <Border x:Name="TitleBar" Background="#000000" BorderThickness="0">
+        <Border.ContextMenu>
+          <ContextMenu Background="#000000" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                       FontFamily="Consolas" FontSize="12">
+            <ContextMenu.Template>
+              <ControlTemplate TargetType="ContextMenu">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}">
+                  <StackPanel IsItemsHost="True" />
+                </Border>
+              </ControlTemplate>
+            </ContextMenu.Template>
+            <MenuItem Header="Unlock window size" Style="{StaticResource TitleBarMenuItemStyle}" />
+          </ContextMenu>
+        </Border.ContextMenu>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
           <TextBlock x:Name="AppTitle" Margin="14,0" VerticalAlignment="Center" Text="[n_]  null:hour" FontSize="11" />
@@ -394,6 +425,14 @@
               <TextBlock x:Name="AlarmClockError" Visibility="Collapsed" Background="#000000" Foreground="#FFB17C" FontSize="10" TextWrapping="Wrap" HorizontalAlignment="Center" />
             </Grid>
           </StackPanel>
+          <Grid Grid.Row="1" Margin="0,6,0,6">
+            <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="AlarmButtonsPanel" />
+            </ScrollViewer>
+            <Button Grid.Row="1" x:Name="AddAlarmButton" Content="+" Height="36" Margin="3,3,3,0" Padding="0" FontSize="18"
+                    ToolTip="Add a new alarm" AutomationProperties.Name="Add alarm" />
+          </Grid>
         </Grid>
 
         <Grid x:Name="PageControls" Grid.Row="2" Margin="0,8,0,0">
@@ -474,7 +513,7 @@
               <CheckBox x:Name="StartupCheck" Content="Start minimized with Windows" Style="{StaticResource ConfigCheckStyle}" />
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <CheckBox x:Name="WindowSizeCheck" Content="Unlock window resizing" Style="{StaticResource ConfigCheckStyle}" />
+                <CheckBox x:Name="WindowSizeCheck" Content="Lock window size" IsChecked="True" Style="{StaticResource ConfigCheckStyle}" />
                 <Button x:Name="ResetWindowSizeButton" Grid.Column="1" Content="Reset size" AutomationProperties.Name="Reset window size" ToolTip="Restore the default window dimensions" Padding="8,3" Margin="8,0,0,6" FontSize="10" />
               </Grid>
               <CheckBox x:Name="SoundCheck" Content="Timer and alarm sounds" Style="{StaticResource ConfigCheckStyle}" />
